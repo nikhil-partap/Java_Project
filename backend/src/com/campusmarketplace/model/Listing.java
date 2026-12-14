@@ -8,10 +8,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * OOP + INHERITANCE: an item for sale.
- * COMPARABLE: the "natural order" of listings is newest first (used by Collections.sort).
- * MULTITHREADING: getters/setters/toMap are synchronized on the listing object itself,
- * so a listing is never read while another thread is half-way through changing it.
+ * An item listed for sale. Implements Comparable so listings sort newest-first,
+ * and uses synchronized methods so concurrent requests read consistent fields.
  */
 public class Listing extends BaseEntity implements Comparable<Listing> {
 
@@ -85,7 +83,7 @@ public class Listing extends BaseEntity implements Comparable<Listing> {
                 description, location, status, createdAt, imageUrl};
     }
 
-    /** COMPARABLE: natural order = newest createdAt first. */
+    /** Natural sort order: newest createdAt first. */
     @Override
     public int compareTo(Listing other) {
         return parseTime(other.createdAt).compareTo(parseTime(this.createdAt));
@@ -94,7 +92,7 @@ public class Listing extends BaseEntity implements Comparable<Listing> {
     private static Instant parseTime(String text) {
         try {
             return Instant.parse(text);
-        } catch (DateTimeParseException | NullPointerException e) { // MULTI-CATCH
+        } catch (DateTimeParseException | NullPointerException e) {
             return Instant.EPOCH; // bad or missing dates sort last
         }
     }

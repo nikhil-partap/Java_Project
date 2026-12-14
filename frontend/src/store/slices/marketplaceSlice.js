@@ -127,17 +127,16 @@ export const {
   setError,
 } = marketplaceSlice.actions
 
-// ---- Thunks: call the backend first, fall back to the local reducer when it is offline ----
-// Each returns { success: true } or { success: false, error } so views can show a toast.
-function onlineOrLocal(callApi, onServerData, onOffline) {
+// ---- Thunks: try the Java backend first, fall back to local Redux/localStorage when offline ----
+export function saveNewListing(listing) {
   return async (dispatch) => {
     try {
-      const data = await callApi()
-      onServerData(dispatch, data)
+      const saved = await api.createListing(listing)
+      dispatch(addListing(saved))
       return { success: true }
     } catch (err) {
       if (err.offline) {
-        onOffline(dispatch)
+        dispatch(addListing(listing))
         return { success: true, offline: true }
       }
       return { success: false, error: err.message }
@@ -145,41 +144,70 @@ function onlineOrLocal(callApi, onServerData, onOffline) {
   }
 }
 
-export const saveNewListing = (listing) =>
-  onlineOrLocal(
-    () => api.createListing(listing),
-    (dispatch, saved) => dispatch(addListing(saved)),
-    (dispatch) => dispatch(addListing(listing)),
-  )
+export function saveListingEdit(id, fields) {
+  return async (dispatch) => {
+    try {
+      const saved = await api.updateListing(id, fields)
+      dispatch(updateListing(saved))
+      return { success: true }
+    } catch (err) {
+      if (err.offline) {
+        dispatch(updateListing({ id, ...fields }))
+        return { success: true, offline: true }
+      }
+      return { success: false, error: err.message }
+    }
+  }
+}
 
-export const saveListingEdit = (id, fields) =>
-  onlineOrLocal(
-    () => api.updateListing(id, fields),
-    (dispatch, saved) => dispatch(updateListing(saved)),
-    (dispatch) => dispatch(updateListing({ id, ...fields })),
-  )
+export function removeListing(id) {
+  return async (dispatch) => {
+    try {
+      await api.deleteListing(id)
+      dispatch(deleteListing(id))
+      return { success: true }
+    } catch (err) {
+      if (err.offline) {
+        dispatch(deleteListing(id))
+        return { success: true, offline: true }
+      }
+      return { success: false, error: err.message }
+    }
+  }
+}
 
-export const removeListing = (id) =>
-  onlineOrLocal(
-    () => api.deleteListing(id),
-    (dispatch) => dispatch(deleteListing(id)),
-    (dispatch) => dispatch(deleteListing(id)),
-  )
-
-export const sendBuyerRequest = ({ listingId, request }) =>
-  onlineOrLocal(
-    () => api.addBuyerRequest(listingId, request),
-    (dispatch, savedListing) => dispatch(updateListing(savedListing)),
-    (dispatch) => dispatch(addBuyerRequest({ listingId, request })),
-  )
+export function sendBuyerRequest({ listingId, request }) {
+  return async (dispatch) => {
+    try {
+      const savedListing = await api.addBuyerRequest(listingId, request)
+      dispatch(updateListing(savedListing))
+      return { success: true }
+    } catch (err) {
+      if (err.offline) {
+        dispatch(addBuyerRequest({ listingId, request }))
+        return { success: true, offline: true }
+      }
+      return { success: false, error: err.message }
+    }
+  }
+}
 
 // On 409 (already sold) the error message is returned and nothing is marked sold.
-export const purchaseListing = ({ listingId, buyerId }) =>
-  onlineOrLocal(
-    () => api.purchaseListing(listingId, buyerId),
-    (dispatch, purchase) => dispatch(applyPurchase(purchase)),
-    (dispatch) => dispatch(markListingSold({ listingId, buyerId })),
-  )
+export function purchaseListing({ listingId, buyerId }) {
+  return async (dispatch) => {
+    try {
+      const purchase = await api.purchaseListing(listingId, buyerId)
+      dispatch(applyPurchase(purchase))
+      return { success: true }
+    } catch (err) {
+      if (err.offline) {
+        dispatch(markListingSold({ listingId, buyerId }))
+        return { success: true, offline: true }
+      }
+      return { success: false, error: err.message }
+    }
+  }
+}
 
 // Selectors
 export const selectAllListings = (state) => state.marketplace.listings

@@ -9,7 +9,6 @@ import {
 import { sendBuyerRequest } from '../store/slices/marketplaceSlice'
 import { useAuth } from '../context/AuthContext'
 import { formatINR } from '../lib/formatters'
-import { Button } from '../components/common'
 import { useState } from 'react'
 
 export default function CartView() {
@@ -20,13 +19,13 @@ export default function CartView() {
   const [isCheckingOut, setIsCheckingOut] = useState(false)
   const [orderPlaced, setOrderPlaced] = useState(false)
 
-  const handleCheckout = () => {
+  const handleCheckout = async () => {
     if (cartItems.length === 0) return
     setIsCheckingOut(true)
 
-    setTimeout(async () => {
-      // Create a buyer request for each item in the cart
-      const results = await Promise.all(cartItems.map((item) =>
+    // Create a buyer request for each item in the cart
+    const results = await Promise.all(
+      cartItems.map((item) =>
         dispatch(
           sendBuyerRequest({
             listingId: item.id,
@@ -40,20 +39,20 @@ export default function CartView() {
             },
           }),
         ),
-      ))
+      ),
+    )
 
-      const failed = results.find((result) => !result.success)
-      if (failed) {
-        setIsCheckingOut(false)
-        showToast(failed.error, 'error')
-        return
-      }
-
-      dispatch(clearCart())
+    const failed = results.find((result) => !result.success)
+    if (failed) {
       setIsCheckingOut(false)
-      setOrderPlaced(true)
-      showToast('Requests submitted successfully for all items in your cart!', 'success')
-    }, 600)
+      showToast(failed.error, 'error')
+      return
+    }
+
+    dispatch(clearCart())
+    setIsCheckingOut(false)
+    setOrderPlaced(true)
+    showToast('Requests submitted successfully for all items in your cart!', 'success')
   }
 
   if (orderPlaced) {
@@ -113,9 +112,13 @@ export default function CartView() {
           <h1 className="view-title">Shopping Cart ({cartItems.length})</h1>
           <p className="view-subtitle">Redux Toolkit powered multi-item checkout & state</p>
         </div>
-        <Button variant="ghost" onClick={() => dispatch(clearCart())}>
+        <button
+          type="button"
+          className="btn btn-ghost btn-md"
+          onClick={() => dispatch(clearCart())}
+        >
           Clear All
-        </Button>
+        </button>
       </div>
 
       <div className="cart-grid">
@@ -137,16 +140,16 @@ export default function CartView() {
                 <div className="cart-item-price">{formatINR(item.price)}</div>
               </div>
               <div className="cart-item-actions">
-                <Button
-                  variant="danger"
-                  size="sm"
+                <button
+                  type="button"
+                  className="btn btn-danger btn-sm"
                   onClick={() => {
                     dispatch(removeFromCart(item.id))
                     showToast(`Removed "${item.title}" from cart`, 'info')
                   }}
                 >
                   Remove
-                </Button>
+                </button>
               </div>
             </div>
           ))}
@@ -168,15 +171,14 @@ export default function CartView() {
             <span className="summary-total-price">{formatINR(totalPrice)}</span>
           </div>
 
-          <Button
-            variant="primary"
-            size="lg"
-            className="btn-block"
-            isLoading={isCheckingOut}
+          <button
+            type="button"
+            className="btn btn-primary btn-lg btn-block"
+            disabled={isCheckingOut}
             onClick={handleCheckout}
           >
-            Submit Purchase Inquiries
-          </Button>
+            {isCheckingOut ? 'Submitting...' : 'Submit Purchase Inquiries'}
+          </button>
 
           <p className="summary-note">
             🛡️ Direct campus peer-to-peer verification upon physical handover.

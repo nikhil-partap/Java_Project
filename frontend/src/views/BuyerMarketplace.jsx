@@ -1,34 +1,26 @@
 import { useState, useEffect } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useDispatch, useSelector } from 'react-redux'
 import {
   selectAvailableListings,
   removeListing,
-  sendBuyerRequest,
   saveListingEdit,
 } from '../store/slices/marketplaceSlice'
 import { useAuth } from '../context/AuthContext'
 import ListingCard from '../components/ListingCard'
 import MarketplaceFilters from '../components/MarketplaceFilters'
-import ProductDetailModal from '../components/ProductDetailModal'
 import EditListingModal from '../components/EditListingModal'
 import './BuyerMarketplace.css'
 
-export default function BuyerMarketplace({
-  currentUser: propUser,
-  listings: propListings,
-  requestItem: propRequestItem,
-  onDelete: propOnDelete,
-  onEdit: propOnEdit,
-}) {
+export default function BuyerMarketplace() {
+  const navigate = useNavigate()
   const dispatch = useDispatch()
-  const { currentUser: authUser, users, showToast } = useAuth()
-  const currentUser = propUser || authUser
+  const { currentUser, users, showToast } = useAuth()
 
   const reduxListings = useSelector(selectAvailableListings)
-  const baseListings = propListings || reduxListings
 
   // Attach owner objects to listings
-  const listings = baseListings.map((item) => {
+  const listings = reduxListings.map((item) => {
     if (item.owner) return item
     const owner = users?.find((u) => u.id === item.ownerId)
     return { ...item, owner }
@@ -38,7 +30,6 @@ export default function BuyerMarketplace({
   const [selectedCategory, setSelectedCategory] = useState('All')
   const [maxPrice, setMaxPrice] = useState(50000)
   const [sortBy, setSortBy] = useState('newest')
-  const [selectedListing, setSelectedListing] = useState(null)
   const [editingListing, setEditingListing] = useState(null)
 
   const [wishlist, setWishlist] = useState(() => {
@@ -81,53 +72,23 @@ export default function BuyerMarketplace({
       showToast('Item removed from Wishlist', 'info')
     } else {
       setWishlist([...wishlist, listingId])
-      showToast('Item saved to Wishlist! ❤️', 'success')
+      showToast('Item saved to Wishlist!', 'success')
     }
   }
 
   const handleOpenDetail = (listing) => {
     if (!listing) return
-    setSelectedListing(listing)
     setRecentlyViewed((prev) => {
-      const miniItem = { ...listing }
       const filtered = prev.filter((item) => item.id !== listing.id)
-      return [miniItem, ...filtered].slice(0, 5)
+      return [listing, ...filtered].slice(0, 5)
     })
-  }
-
-  const handleOfferSubmission = async (listingId, offerData) => {
-    if (propRequestItem) {
-      propRequestItem(listingId, offerData)
-    } else {
-      const result = await dispatch(
-        sendBuyerRequest({
-          listingId,
-          request: {
-            id: `req-${Date.now()}`,
-            buyerId: currentUser?.id || 'guest',
-            message: offerData.message || 'Interested in this item!',
-            offerPrice: Number(offerData.offerPrice) || 0,
-            status: 'Pending',
-            createdAt: new Date().toISOString(),
-          },
-        }),
-      )
-      if (!result.success) {
-        showToast(result.error, 'error')
-        return
-      }
-      showToast('Buy inquiry sent to seller successfully!', 'success')
-    }
+    navigate(`/item/${listing.id}`)
   }
 
   const handleDeleteListing = async (id) => {
-    if (propOnDelete) {
-      propOnDelete(id)
-    } else {
-      const result = await dispatch(removeListing(id))
-      if (result.success) showToast('Listing deleted.', 'info')
-      else showToast(result.error, 'error')
-    }
+    const result = await dispatch(removeListing(id))
+    if (result.success) showToast('Listing deleted.', 'info')
+    else showToast(result.error, 'error')
   }
 
   const handleSaveEdit = async (id, updatedFields) => {
@@ -222,7 +183,7 @@ export default function BuyerMarketplace({
                 listing={listing}
                 currentUser={currentUser}
                 onDelete={handleDeleteListing}
-                onEdit={propOnEdit || ((l) => setEditingListing(l))}
+                onEdit={(l) => setEditingListing(l)}
                 onRequest={() => handleOpenDetail(listing)}
               />
             </div>
@@ -246,16 +207,6 @@ export default function BuyerMarketplace({
             ))}
           </div>
         </div>
-      )}
-
-      {selectedListing && (
-        <ProductDetailModal
-          key={selectedListing.id}
-          listing={selectedListing}
-          onClose={() => setSelectedListing(null)}
-          onSubmitOffer={handleOfferSubmission}
-          isOwner={selectedListing.ownerId === currentUser?.id}
-        />
       )}
 
       {editingListing && (

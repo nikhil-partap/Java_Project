@@ -1,49 +1,34 @@
 package com.campusmarketplace.model;
 
 import java.time.Instant;
-import java.time.ZoneOffset;
-import java.time.format.DateTimeFormatter;
 import java.util.Map;
 
 /**
- * OOP - ABSTRACT CLASS + INHERITANCE: every stored object (User, Listing,
- * BuyerRequest, Purchase) "is a" BaseEntity and therefore has an id.
- * POLYMORPHISM: toMap() is abstract; each subclass overrides it, and the JSON
- * writer just calls entity.toMap() without knowing the concrete type.
+ * Base class for User, Listing, BuyerRequest, and Purchase.
  */
 public abstract class BaseEntity {
 
-    // STATIC: one shared formatter for the whole class (not one per object).
-    // Produces the same format as JavaScript's new Date().toISOString().
-    private static final DateTimeFormatter ISO =
-            DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(ZoneOffset.UTC);
-
-    private final String id; // ENCAPSULATION: private + final, read through a getter
+    private final String id;
 
     protected BaseEntity(String id) {
-        this.id = id; // "this" distinguishes the field from the parameter
+        this.id = id;
     }
 
     public String getId() {
         return id;
     }
 
-    /** Field-name -> value map used by the JSON writer (names match the frontend). */
     public abstract Map<String, Object> toMap();
 
-    /**
-     * JDBC: the column values saved to this entity's table (see MySqlStorage).
-     */
     public abstract String[] toFields();
 
-    /** STATIC utility method: current time as ISO-8601 text. */
+    /** Current UTC timestamp matching JavaScript's new Date().toISOString(). */
     public static String nowIso() {
-        return ISO.format(Instant.now());
+        return Instant.now().toString();
     }
 
     @Override
     public String toString() {
-        // STRINGS: String.format
-        return String.format("%s[id=%s]", getClass().getSimpleName(), id);
+        return getClass().getSimpleName() + "[id=" + id + "]";
     }
 }

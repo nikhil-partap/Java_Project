@@ -1,0 +1,318 @@
+================================================================================
+CAMPUS MARKETPLACE — DEEP LINE-BY-LINE BACKEND (JAVA 21) CODE EXPLANATION
+================================================================================
+Every single file in backend/ explained line-by-line (13 Java files + scripts):
+  1. backend/run.bat (1–10) & backend/run.sh (1–6)
+  2. Main.java (1–62)
+  3. exception/ApiException.java (1–19)
+  4. model/BaseEntity.java (1–34)
+  5. model/User.java (1–78)
+  6. model/BuyerRequest.java (1–43)
+  7. model/Purchase.java (1–50)
+  8. model/Listing.java (1–122)
+  9. thread/MarketplaceMonitorThread.java (1–48)
+ 10. http/Json.java (1–203)
+ 11. http/Router.java (1–181)
+ 12. service/SeedData.java (1–79)
+ 13. service/MarketplaceService.java (1–472)
+(Note: storage/MySqlStorage.java, schema.sql, and db.properties are explained
+ line-by-line in DATABASE_CODE_EXPLANATION.txt.)
+
+
+================================================================================
+1. BUILD & START SCRIPTS: backend/run.bat & backend/run.sh
+================================================================================
+
+--- backend/run.bat (Windows Batch, Lines 1–10) ---
+[Line 1] @echo off
+  - Suppresses echoing each command before executing it.
+[Line 2] REM Compiles the backend into out\ and starts it on port 8080...
+  - Batch comment.
+[Line 3] cd /d "%~dp0"
+  - Changes drive & folder to backend\ so relative paths (db.properties, lib\) work.
+[Line 4] if exist out rmdir /s /q out
+  - Removes previous compiled .class files in out\ for a clean build.
+[Line 5] javac -encoding UTF-8 -d out -sourcepath src src\com\campusmarketplace\Main.java
+  - Compiles Main.java and every class it references into out\ using UTF-8.
+[Lines 6–9] if errorlevel 1 ( echo Compilation failed. & exit /b 1 )
+  - Exits with status 1 if compilation fails.
+[Line 10] java -cp "out;lib\mysql-connector-j-26.10.0.jar" com.campusmarketplace.Main %*
+  - Starts the JVM with compiled classes + MySQL Connector/J JAR, forwarding CLI
+    arguments (%*, e.g. custom port).
+
+--- backend/run.sh (POSIX Shell, Lines 1–6) ---
+- Same build/run steps for macOS/Linux/Git Bash using ":" classpath separator
+  and `exec java ...` so Ctrl+C goes straight to the JVM.
+
+
+================================================================================
+2. Main.java (Lines 1–62)
+================================================================================
+Location: backend/src/com/campusmarketplace/Main.java
+
+[Lines 1–14] Package & imports:
+  - Router, MarketplaceService, MySqlStorage, MarketplaceMonitorThread,
+    JDK's HttpServer, IOException, InetSocketAddress, SQLException,
+    ExecutorService, and Executors.
+[Line 17] `private static final int DEFAULT_PORT = 8080;`
+[Lines 19–27] `main(String[] args)`:
+  - Defaults `port` to 8080; if CLI argument `args[0]` is given, parses it with
+    `Integer.parseInt(args[0].trim())` and falls back to 8080 on
+    `NumberFormatException`.
+[Line 30] `ExecutorService requestPool = Executors.newFixedThreadPool(8);`
+  - Thread pool of 8 worker threads so up to 8 HTTP requests run concurrently.
+[Lines 32–41] Database & service setup:
+  - Creates `MySqlStorage("db.properties")` and `new MarketplaceService(storage)`.
+  - Catches `IOException | SQLException` (multi-catch): prints diagnostic error
+    ("Could not connect to MySQL: ..."), calls `requestPool.shutdownNow()`, and
+    returns so the JVM exits cleanly.
+[Lines 43–45] Daemon monitor thread:
+  - Starts `new MarketplaceMonitorThread(service, 3000)` to refresh stats every
+    3 seconds in the background.
+[Lines 47–50] HTTP server setup:
+  - `HttpServer.create(new InetSocketAddress(port), 0)` binds port 8080.
+  - Registers `Router(service, monitor)` at `"/"`, attaches `requestPool`, and
+    calls `server.start()`.
+[Lines 53–58] Shutdown hook:
+  - Registers a JVM `ShutdownHook` thread that stops the HTTP server (`server.stop(0)`),
+    interrupts the monitor thread (`monitor.interrupt()`), and shuts down the
+    request pool (`requestPool.shutdownNow()`) on Ctrl+C.
+[Line 60] Prints `"Campus Marketplace backend running on http://localhost:8080/api/health"`.
+
+
+================================================================================
+3. exception/ApiException.java (Lines 1–19)
+================================================================================
+Single checked exception class replacing 6 separate exception files:
+- [Line 7] `public class ApiException extends Exception` (checked exception;
+  forces methods to declare `throws ApiException` and propagate errors up to Router).
+- [Line 9] `private final int status;` (HTTP status code: 400, 401, 403, 404, 409, 413).
+- [Lines 11–14] `public ApiException(int status, String message)` stores `status`
+  and passes `message` to `super(message)`.
+- [Lines 16–18] `getStatus()` returns the HTTP status code for Router.
+
+
+================================================================================
+4. model/BaseEntity.java (Lines 1–34)
+================================================================================
+Abstract parent class for `User`, `Listing`, `BuyerRequest`, and `Purchase`:
+- [Line 10] `private final String id;` (immutable primary key ID).
+- [Lines 12–14] `protected BaseEntity(String id)` sets `this.id = id`.
+- [Lines 16–18] `public String getId()`.
+- [Line 20] `public abstract Map<String, Object> toMap();` (JSON map conversion).
+- [Line 22] `public abstract String[] toFields();` (MySQL column values array).
+- [Lines 25–27] `public static String nowIso()` returns `Instant.now().toString()`,
+  producing ISO-8601 UTC timestamps matching JavaScript's `new Date().toISOString()`.
+- [Lines 29–32] `toString()` returns e.g. `"Listing[id=l1]"`.
+
+
+================================================================================
+5. model/User.java (Lines 1–78)
+================================================================================
+Extends `BaseEntity`; represents a student or admin user:
+- [Lines 11–20] Fields: immutable (`email`, `password`, `role`) and mutable
+  (`name`, `phone`, `department`, `year`, `mode`, `bio`, `blocked`).
+- [Lines 22–35] Constructor passes `id` to `super(id)` and assigns all fields.
+- [Lines 38–40] `checkPassword(attempt)` checks `password.equals(attempt)` inside
+  the class (there is no `getPassword()` method).
+- [Lines 43–47] `toFields()` (synchronized) returns `String[11]` for `MySqlStorage`.
+- [Lines 49–60] Synchronized getters/setters (`isBlocked`, `setName`, `setPhone`,
+  `setDepartment`, `setYear`, `setMode`, `setBio`, `toggleBlocked`).
+- [Lines 62–77] `toMap()` (synchronized) builds a `LinkedHashMap` of public user
+  fields (`id`, `name`, `email`, `phone`, `department`, `year`, `mode`, `bio`,
+  `role`, `isBlocked`) — omitting `password`.
+
+
+================================================================================
+6. model/BuyerRequest.java (Lines 1–43)
+================================================================================
+Extends `BaseEntity`; immutable offer/message sent by a buyer:
+- [Lines 9–13] Final fields: `buyerId`, `message`, `offerPrice`, `status`, `createdAt`.
+- [Lines 15–23] Constructor passes `id` to `super(id)` and sets all fields.
+- [Line 25] `getBuyerId()`.
+- [Lines 27–30] `toFields()` returns `String[6]` for `buyer_requests` table.
+- [Lines 32–42] `toMap()` returns `LinkedHashMap` matching frontend JSON.
+
+
+================================================================================
+7. model/Purchase.java (Lines 1–50)
+================================================================================
+Extends `BaseEntity`; immutable receipt of a completed sale:
+- [Lines 9–15] Final fields: `listingId`, `title`, `price`, `sellerId`, `buyerId`,
+  `purchasedAt`, `imageUrl`.
+- [Lines 17–27] Constructor initializes all fields via `super(id)`.
+- [Line 29] `getPrice()` (used when computing total revenue).
+- [Lines 31–35] `toFields()` returns `String[8]` for `purchases` table.
+- [Lines 37–49] `toMap()` returns `LinkedHashMap` matching frontend JSON.
+
+
+================================================================================
+8. model/Listing.java (Lines 1–122)
+================================================================================
+Extends `BaseEntity` and implements `Comparable<Listing>`:
+- [Lines 16–27] Fields: `ownerId` (final), `title`, `category`, `price`, `condition`,
+  `description`, `location`, `volatile String status`, `createdAt`, `imageUrl`,
+  `images` list, and `buyerRequests` list.
+- [Lines 29–43] Constructor initializes fields via `super(id)`.
+- [Lines 46–67] Synchronized getters & setters; `getImages()`, `getBuyerRequests()`,
+  `setImages()`, and `setBuyerRequests()` defensively copy lists.
+- [Lines 70–77] `addRequestFirst(r)` inserts newest requests at index 0;
+  `addRequestLast(r)` appends pre-ordered DB rows during startup load.
+- [Lines 80–84] `toFields()` returns `String[11]` for `listings` table.
+- [Lines 87–98] `compareTo(Listing other)` sorts newest `createdAt` first;
+  `parseTime(text)` catches `DateTimeParseException | NullPointerException` and
+  falls back to `Instant.EPOCH`.
+- [Lines 100–121] `toMap()` (synchronized) serializes fields, `images` list,
+  and nested `buyerRequests` maps.
+
+
+================================================================================
+9. thread/MarketplaceMonitorThread.java (Lines 1–48)
+================================================================================
+Extends `Thread`; daemon thread refreshing marketplace stats every 3 seconds:
+- [Line 17] `private volatile Map<String, Object> snapshot;` (cross-thread visibility).
+- [Lines 19–25] Constructor names thread `"MarketplaceMonitor"`, computes initial
+  snapshot, and marks `setDaemon(true)` so it won't block JVM shutdown.
+- [Lines 27–40] `run()` loops `while (!isInterrupted())`, updates `snapshot =
+  service.computeStats()`, sleeps `intervalMillis`, and exits cleanly if
+  `InterruptedException` is thrown.
+- [Lines 43–47] `getSnapshot()` returns a copy of `snapshot` plus live
+  `"monitorThread"` info (name, state, daemon flag).
+
+
+================================================================================
+10. http/Json.java (Lines 1–203)
+================================================================================
+Zero-dependency JSON parser and writer using plain `if/else` and `StringBuilder`:
+
+--- Parser (Lines 23–138) ---
+- [Lines 23–32] `Json.parse(String text)` parses one value and checks that no
+  trailing characters remain (else throws `ApiException(400, ...)`).
+- [Lines 34–46] `readValue()` dispatches on `{`, `[`, `"`, digits/`-`,
+  `"true"`, `"false"`, `"null"`.
+- [Lines 48–72] `readObject()` builds a `LinkedHashMap` reading `"key": value`
+  pairs recursively until `}`.
+- [Lines 74–91] `readArray()` builds an `ArrayList` reading values until `]`.
+- [Lines 93–113] `readString()` reads quoted text using `StringBuilder` and
+  unescapes `\n`, `\r`, `\t`, `\b`, `\f`, `\"`, `\\`.
+- [Lines 115–128] `readNumber()` scans number characters and parses with
+  `Double.parseDouble()`.
+- [Lines 130–134] `skipSpaces()` advances past whitespace.
+
+--- Writer (Lines 136–202) ---
+- [Lines 136–140] `Json.write(Object value)` builds JSON text with `StringBuilder`.
+- [Lines 142–180] `writeValue()` handles `null`, `String`, `Boolean`, `Number`
+  (writing whole numbers like `2400.0` as `2400`), `BaseEntity` (via `.toMap()`),
+  `Map`, `Collection`, and fallback `.toString()`.
+- [Lines 182–202] `writeString()` wraps strings in quotes and escapes special chars.
+
+
+================================================================================
+11. http/Router.java (Lines 1–181)
+================================================================================
+Implements `com.sun.net.httpserver.HttpHandler`:
+- [Line 20] `MAX_BODY_BYTES = 20 * 1024 * 1024` (20 MB limit for base64 photos).
+- [Lines 29–60] `handle(HttpExchange ex)`:
+  - Adds CORS headers (`Access-Control-Allow-Origin: *`, methods, `Content-Type`).
+  - Answers `OPTIONS` preflight with `204`.
+  - Calls `route(method, path, ex)`.
+  - Central `try / catch / finally`: catches `ApiException` (uses `e.getStatus()`),
+    `NumberFormatException | ClassCastException` (400), and unexpected `Exception`
+    (500), sending `{"error": "..."}` JSON; `finally` logs request + duration
+    and closes `ex`.
+- [Lines 62–126] `route(method, path, ex)` uses straightforward `if` checks:
+  - `GET /api/health` -> `{"status":"ok"}`
+  - `GET /api/state` -> `service.getState()`
+  - `POST /api/auth/login` -> `service.login(body)`
+  - `POST /api/auth/register` -> `service.register(body)` (201)
+  - `GET /api/purchases` -> `service.getPurchases()`
+  - `GET /api/stats` -> `monitor.getSnapshot()`
+  - `POST /api/users/{id}/toggle-block` -> `service.toggleBlock(id)`
+  - `PUT /api/users/{id}` -> `service.updateUser(id, body)`
+  - `GET /api/listings` -> `service.getListings(category, search, sort)`
+  - `POST /api/listings` -> `service.createListing(body)` (201)
+  - `POST /api/listings/{id}/requests` -> `service.addRequest(id, body)`
+  - `POST /api/listings/{id}/purchase` -> `service.purchase(id, body)`
+  - `PUT /api/listings/{id}` -> `service.updateListing(id, body)`
+  - `DELETE /api/listings/{id}` -> `service.deleteListing(id)` (`{"deleted":true}`)
+  - Any other route throws `new ApiException(404, "Route not found: ...")`.
+- [Lines 128–145] `readBody(ex)` reads up to 20 MB + 1 byte via try-with-resources,
+  throws 413 if oversized, parses JSON object with `Json.parse()`.
+- [Lines 147–159] `query(ex)` URL-decodes `?category=...&search=...&sort=...`.
+- [Lines 161–179] `sendJson(ex, status, body)` writes UTF-8 JSON bytes and
+  closes the response stream.
+
+
+================================================================================
+12. service/SeedData.java (Lines 1–79)
+================================================================================
+Static helper class providing the 6 demo users (`u1`..`u5` + `u-admin`, all with
+password `"password123"`) and 5 demo listings (`l1`..`l5`, with `l1` having
+initial buyer request `r1` from `u2`), matching `frontend/src/data/seedState.js`.
+
+
+================================================================================
+13. service/MarketplaceService.java (Lines 1–472)
+================================================================================
+Core business logic & MySQL write-through cache:
+
+[Lines 22–33] State fields:
+  - Three thread-safe lists: `Collections.synchronizedList(new ArrayList<>())`
+    for `users`, `listings`, and `purchases`.
+  - Plain `int` counters (`userCounter`, `listingCounter`, `requestCounter`,
+    `purchaseCounter`, `ordersProcessed`).
+  - `MySqlStorage storage`.
+
+[Lines 35–50] Constructor:
+  - Checks `storage.isEmpty()`; if true, inserts `SeedData` users & listings.
+  - Loads all users, listings, and purchases from MySQL into the three lists.
+
+[Lines 54–60] `getState()` returns `{users, listings, purchaseHistory}` using
+  synchronized snapshot copies of each list.
+
+[Lines 64–120] Auth & Users:
+  - `login()` checks email (case-insensitive) + `checkPassword()`; throws 403 if
+    blocked or 401 if invalid.
+  - `register()` (synchronized) validates non-empty email/password (400), checks
+    for duplicate email (409), defaults blank name to email prefix, allocates
+    `"u-N"` ID via `nextId()`, saves to list and MySQL.
+  - `updateUser()` updates `mode` (`"buyer"`/`"seller"`), `name`, `phone`,
+    `department`, `year`, `bio` (ignoring `id`/`role`/`password`/`isBlocked`).
+  - `toggleBlock()` flips `blocked` and persists to MySQL.
+
+[Lines 124–244] Listings & Requests:
+  - `getListings()` filters by `category` and `search` in a `for` loop, then
+    sorts by `price_asc`, `price_desc`, or `newest` (`Collections.sort`).
+  - `createListing()` (synchronized) checks owner exists (400) & isn't blocked
+    (403), validates title & price >= 0, assigns ID, syncs images, inserts at
+    index 0, saves to MySQL.
+  - `updateListing()` updates patched fields inside `synchronized (listing)`,
+    then saves to MySQL outside the lock.
+  - `deleteListing()` removes from list and deletes from MySQL (cascading
+    images and requests).
+  - `addRequest()` checks buyer exists & isn't blocked, then inside
+    `synchronized (listing)` rejects if `"Sold"` (409), prepends request, and
+    promotes `"Available"` -> `"Pending"`.
+
+[Lines 248–288] Purchases & Thread-Safety:
+  - `purchase(listingId, body)`:
+    * Verifies listing exists (404) and known buyer isn't blocked (403).
+    * Enters `synchronized (listing)` so if two buyers click Buy at the exact
+      same millisecond, only the first sees non-`"Sold"`; the second sees
+      `"Sold"` and gets `409 Conflict`!
+    * Marks listing `"Sold"`, generates `"p-N"` `Purchase`, prepends to
+      `purchases`, increments `ordersProcessed`, releases lock, and calls
+      `storage.savePurchase(purchase, listing.getId())`.
+  - `getPurchases()` returns a synchronized copy of `purchases`.
+
+[Lines 292–324] `computeStats()` (called by `MarketplaceMonitorThread`):
+  - Counts `available`, `pending`, `sold`, category totals (`TreeMap`), and
+    total `revenue`; returns snapshot map.
+
+[Lines 328–471] Helpers:
+  - `findUser`, `findUserOrNull`, `findListing`, `findListingOrNull`,
+    `findPurchaseOrNull`, `nextId` (avoids colliding with existing IDs),
+    `saveUserQuietly`, `saveListingQuietly`, `normalizeStatus`, `checkPrice`,
+    `applyImages`, `parseRequests`, `parseRequest` (assigns `"r-<timestamp>-<n>"`
+    when client omits `id`), `text`, `lower`, `number`.
+================================================================================

@@ -7,10 +7,7 @@ import com.campusmarketplace.model.User;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Starting data, copied from frontend/src/data/seedState.js (same ids and values).
- * STATIC: a utility class - only static methods, private constructor so no objects.
- */
+/** Demo users and listings inserted when the database starts empty. */
 public final class SeedData {
 
     private static final String PASSWORD = "password123";

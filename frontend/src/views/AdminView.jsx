@@ -5,41 +5,25 @@ import { getStats } from '../lib/api'
 import { useAuth } from '../context/AuthContext'
 import { formatInr, formatStamp } from '../lib/formatters'
 
-export default function AdminView({
-  users: propUsers,
-  listings: propListings,
-  onDeleteListing: propDelete,
-  onToggleBlock: propToggleBlock,
-}) {
+export default function AdminView() {
   const dispatch = useDispatch()
-  const { users: authUsers, toggleUserBlock, showToast } = useAuth()
-  const allListings = useSelector(selectAllListings)
+  const { users = [], toggleUserBlock, showToast } = useAuth()
+  const listings = useSelector(selectAllListings)
   const [stats, setStats] = useState(null)
 
   // Live numbers from the backend (stays hidden when the backend is offline)
   useEffect(() => {
     getStats().then(setStats).catch(() => setStats(null))
-  }, [allListings])
-
-  const users = propUsers || authUsers || []
-  const listings = propListings || allListings
+  }, [listings])
 
   const handleDeleteListing = async (id) => {
-    if (propDelete) {
-      propDelete(id)
-    } else {
-      const result = await dispatch(removeListing(id))
-      if (result.success) showToast('Listing removed by administrator.', 'info')
-      else showToast(result.error, 'error')
-    }
+    const result = await dispatch(removeListing(id))
+    if (result.success) showToast('Listing removed by administrator.', 'info')
+    else showToast(result.error, 'error')
   }
 
   const handleToggleBlock = (userId) => {
-    if (propToggleBlock) {
-      propToggleBlock(userId)
-    } else {
-      toggleUserBlock(userId)
-    }
+    toggleUserBlock(userId)
   }
 
   return (

@@ -12,7 +12,6 @@ import {
 import { useAuth } from '../context/AuthContext'
 import ImageCarousel from '../components/ImageCarousel'
 import { formatINR, formatRelativeTime } from '../lib/formatters'
-import { Button } from '../components/common'
 
 export default function ProductDetailView() {
   const { id } = useParams()
@@ -57,7 +56,7 @@ export default function ProductDetailView() {
     showToast(`Added "${listing.title}" to cart!`, 'success')
   }
 
-  const handleSendRequest = (e) => {
+  const handleSendRequest = async (e) => {
     e.preventDefault()
     if (!currentUser) {
       showToast('Please login to send a purchase request.', 'error')
@@ -66,30 +65,28 @@ export default function ProductDetailView() {
     }
 
     setIsRequesting(true)
-    setTimeout(async () => {
-      const result = await dispatch(
-        sendBuyerRequest({
-          listingId: listing.id,
-          request: {
-            id: `req-${Date.now()}`,
-            buyerId: currentUser.id,
-            message: requestMsg.trim() || 'Hi! I am interested in purchasing this item.',
-            offerPrice: Number(offerAmount) || listing.price,
-            status: 'Pending',
-            createdAt: new Date().toISOString(),
-          },
-        }),
-      )
-      setIsRequesting(false)
-      if (!result.success) {
-        showToast(result.error, 'error')
-        return
-      }
-      setShowRequestForm(false)
-      setRequestMsg('')
-      setOfferAmount('')
-      showToast('Your request has been sent to the seller!', 'success')
-    }, 400)
+    const result = await dispatch(
+      sendBuyerRequest({
+        listingId: listing.id,
+        request: {
+          id: `req-${Date.now()}`,
+          buyerId: currentUser.id,
+          message: requestMsg.trim() || 'Hi! I am interested in purchasing this item.',
+          offerPrice: Number(offerAmount) || listing.price,
+          status: 'Pending',
+          createdAt: new Date().toISOString(),
+        },
+      }),
+    )
+    setIsRequesting(false)
+    if (!result.success) {
+      showToast(result.error, 'error')
+      return
+    }
+    setShowRequestForm(false)
+    setRequestMsg('')
+    setOfferAmount('')
+    showToast('Your request has been sent to the seller!', 'success')
   }
 
   return (
@@ -151,22 +148,22 @@ export default function ProductDetailView() {
 
           {!isOwner && listing.status === 'Available' && (
             <div className="detail-actions">
-              <Button
-                variant={isInCart ? 'secondary' : 'primary'}
-                size="lg"
+              <button
+                type="button"
+                className={`btn btn-lg ${isInCart ? 'btn-secondary' : 'btn-primary'}`}
                 onClick={handleAddToCart}
                 disabled={isInCart}
               >
                 {isInCart ? '✓ Already in Cart' : '🛒 Add to Cart'}
-              </Button>
+              </button>
 
-              <Button
-                variant="outline"
-                size="lg"
+              <button
+                type="button"
+                className="btn btn-outline btn-lg"
                 onClick={() => setShowRequestForm(!showRequestForm)}
               >
                 {showRequestForm ? 'Cancel Request' : 'Direct Inquiry'}
-              </Button>
+              </button>
             </div>
           )}
 
@@ -207,9 +204,9 @@ export default function ProductDetailView() {
                 />
               </div>
 
-              <Button type="submit" variant="primary" isLoading={isRequesting}>
-                Submit Request
-              </Button>
+              <button type="submit" className="btn btn-primary btn-md" disabled={isRequesting}>
+                {isRequesting ? 'Submitting...' : 'Submit Request'}
+              </button>
             </form>
           )}
         </div>

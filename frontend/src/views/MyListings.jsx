@@ -12,55 +12,38 @@ import ListingCard from '../components/ListingCard'
 import EditListingModal from '../components/EditListingModal'
 import './BuyerMarketplace.css'
 
-export default function MyListings({
-  currentUser: propUser,
-  listings: propListings,
-  removeListing: propRemove,
-  markListingSold: propMarkSold,
-  onEdit: propOnEdit,
-  requestCount: propRequestCount,
-}) {
+export default function MyListings() {
   const dispatch = useDispatch()
-  const { currentUser: authUser, users, showToast } = useAuth()
-  const currentUser = propUser || authUser
+  const { currentUser, users, showToast } = useAuth()
 
   const allListings = useSelector(selectAllListings)
   const [editingListing, setEditingListing] = useState(null)
 
-  const myListings =
-    propListings ||
-    allListings
-      .filter((l) => l.ownerId === currentUser?.id)
-      .map((l) => ({
-        ...l,
-        owner: users?.find((u) => u.id === l.ownerId) || currentUser,
-      }))
+  const myListings = allListings
+    .filter((l) => l.ownerId === currentUser?.id)
+    .map((l) => ({
+      ...l,
+      owner: users?.find((u) => u.id === l.ownerId) || currentUser,
+    }))
 
-  const requestCount =
-    propRequestCount ??
-    myListings.reduce((sum, item) => sum + (item.buyerRequests?.length || 0), 0)
+  const requestCount = myListings.reduce(
+    (sum, item) => sum + (item.buyerRequests?.length || 0),
+    0,
+  )
 
   const handleDelete = async (id) => {
-    if (propRemove) {
-      propRemove(id)
-    } else {
-      const result = await dispatch(removeListing(id))
-      if (result.success) showToast('Listing removed successfully.', 'info')
-      else showToast(result.error, 'error')
-    }
+    const result = await dispatch(removeListing(id))
+    if (result.success) showToast('Listing removed successfully.', 'info')
+    else showToast(result.error, 'error')
   }
 
   const handleMarkSold = async (id) => {
-    if (propMarkSold) {
-      propMarkSold(id)
-    } else {
-      // Sold to the first student who sent a request (same rule as the old local logic)
-      const listing = allListings.find((l) => l.id === id)
-      const buyerId = listing?.buyerRequests?.[0]?.buyerId ?? 'unknown'
-      const result = await dispatch(purchaseListing({ listingId: id, buyerId }))
-      if (result.success) showToast('Item marked as SOLD!', 'success')
-      else showToast(result.error, 'error') // e.g. 409: item already sold
-    }
+    // Sold to the first student who sent a request
+    const listing = allListings.find((l) => l.id === id)
+    const buyerId = listing?.buyerRequests?.[0]?.buyerId ?? 'unknown'
+    const result = await dispatch(purchaseListing({ listingId: id, buyerId }))
+    if (result.success) showToast('Item marked as SOLD!', 'success')
+    else showToast(result.error, 'error')
   }
 
   const handleSaveEdit = async (id, updatedFields) => {
@@ -102,7 +85,7 @@ export default function MyListings({
             listing={listing}
             currentUser={currentUser}
             onDelete={handleDelete}
-            onEdit={propOnEdit || ((l) => setEditingListing(l))}
+            onEdit={(l) => setEditingListing(l)}
             onMarkSold={handleMarkSold}
           />
         ))}

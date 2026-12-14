@@ -6,10 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * MULTITHREADING - EXTENDING THREAD: a background "daemon" thread that recomputes the
- * marketplace statistics every few seconds (sleep loop). GET /api/stats just returns
- * the latest snapshot, so the request thread does not have to compute anything.
- * Stopped by interrupt() from the shutdown hook.
+ * Background daemon thread that refreshes marketplace stats every few seconds.
  */
 public class MarketplaceMonitorThread extends Thread {
 

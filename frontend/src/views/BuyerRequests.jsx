@@ -3,18 +3,15 @@ import { selectAllListings } from '../store/slices/marketplaceSlice'
 import { useAuth } from '../context/AuthContext'
 import { formatInr } from '../lib/formatters'
 
-export default function BuyerRequests({ listings: propListings, requestCount: propCount, users: propUsers }) {
-  const { currentUser, users: authUsers } = useAuth()
+export default function BuyerRequests() {
+  const { currentUser, users = [] } = useAuth()
   const allListings = useSelector(selectAllListings)
 
-  const users = propUsers || authUsers || []
-  const listings =
-    propListings ||
-    allListings.filter((listing) => listing.ownerId === currentUser?.id)
-
-  const requestCount =
-    propCount ??
-    listings.reduce((sum, item) => sum + (item.buyerRequests?.length || 0), 0)
+  const listings = allListings.filter((listing) => listing.ownerId === currentUser?.id)
+  const requestCount = listings.reduce(
+    (sum, item) => sum + (item.buyerRequests?.length || 0),
+    0,
+  )
 
   return (
     <section className="panel request-panel">

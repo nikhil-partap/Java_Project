@@ -4,9 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * OOP: a class with private fields (ENCAPSULATION), a constructor, getters/setters.
- * INHERITANCE: extends BaseEntity. POLYMORPHISM: overrides toMap().
- * The role field ("user" / "admin") decides what a person may do.
+ * Represents a campus user or admin account.
  */
 public class User extends BaseEntity {
 
@@ -23,7 +21,7 @@ public class User extends BaseEntity {
 
     public User(String id, String name, String email, String password, String phone,
                 String department, String year, String mode, String bio, String role, boolean blocked) {
-        super(id); // calls the BaseEntity constructor
+        super(id);
         this.name = name;
         this.email = email;
         this.password = password;
@@ -74,7 +72,7 @@ public class User extends BaseEntity {
         map.put("mode", mode);
         map.put("bio", bio);
         map.put("role", role);
-        map.put("isBlocked", blocked); // AUTOBOXING: boolean -> Boolean
+        map.put("isBlocked", blocked);
         return map;
     }
 }

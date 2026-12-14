@@ -5,8 +5,6 @@ import { selectAvailableListings } from '../store/slices/marketplaceSlice'
 import { useAuth } from '../context/AuthContext'
 import Brand from '../components/Brand'
 import ListingCard from '../components/ListingCard'
-import { InputField, Button } from '../components/common'
-import { validateEmail, validatePassword } from '../lib/validation'
 
 export default function GuestPage() {
   const navigate = useNavigate()
@@ -16,101 +14,69 @@ export default function GuestPage() {
   const [authMode, setAuthMode] = useState('login')
   const [formData, setFormData] = useState({ email: '', password: '', name: '' })
   const [errors, setErrors] = useState({})
-  const [touched, setTouched] = useState({})
   const [isLoading, setIsLoading] = useState(false)
 
   const scrollToTopBtnRef = useRef(null)
 
-  // Redirect if already logged in
   useEffect(() => {
     if (isAuthenticated) {
       navigate('/marketplace', { replace: true })
     }
   }, [isAuthenticated, navigate])
 
-  // Scroll to top button handling
   useEffect(() => {
-    const btnElement = scrollToTopBtnRef.current
-    if (!btnElement) return
-
+    const btn = scrollToTopBtnRef.current
+    if (!btn) return
     const handleScroll = () => {
-      if (window.scrollY > 300) {
-        btnElement.style.display = 'block'
-        btnElement.classList.add('visible')
-      } else {
-        btnElement.style.display = 'none'
-        btnElement.classList.remove('visible')
-      }
+      btn.style.display = window.scrollY > 300 ? 'block' : 'none'
     }
-
     window.addEventListener('scroll', handleScroll)
     return () => window.removeEventListener('scroll', handleScroll)
   }, [])
-
-  const scrollToTop = () => {
-    window.scrollTo({ top: 0, behavior: 'smooth' })
-  }
 
   const handleChange = (e) => {
     const { name, value } = e.target
     setFormData((prev) => ({ ...prev, [name]: value }))
     if (errors[name]) {
-      setErrors((prev) => ({ ...prev, [name]: null }))
+      setErrors((prev) => ({ ...prev, [name]: '' }))
     }
   }
 
-  const handleBlur = (e) => {
-    const { name, value } = e.target
-    setTouched((prev) => ({ ...prev, [name]: true }))
+  const validate = () => {
+    const next = {}
+    const email = formData.email.trim()
+    if (!email) next.email = 'Email address is required.'
+    else if (!email.includes('@') || !email.includes('.')) next.email = 'Please enter a valid email address.'
 
-    let err = null
-    if (name === 'email') err = validateEmail(value)
-    if (name === 'password') err = validatePassword(value)
-    setErrors((prev) => ({ ...prev, [name]: err }))
+    if (!formData.password) next.password = 'Password is required.'
+    else if (formData.password.length < 6) next.password = 'Password must be at least 6 characters long.'
+    return next
   }
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
-
-    const emailErr = validateEmail(formData.email)
-    const passErr = validatePassword(formData.password)
-
-    const newErrors = { email: emailErr, password: passErr }
-    setErrors(newErrors)
-    setTouched({ email: true, password: true })
-
-    if (emailErr || passErr) return
+    const nextErrors = validate()
+    setErrors(nextErrors)
+    if (nextErrors.email || nextErrors.password) return
 
     setIsLoading(true)
-    setTimeout(async () => {
-      if (authMode === 'login') {
-        const res = await login(formData.email, formData.password)
-        setIsLoading(false)
-        if (res.success) {
-          navigate('/marketplace')
-        }
-      } else {
-        const res = await register({
-          name: formData.name || formData.email.split('@')[0],
-          email: formData.email,
-          password: formData.password,
-        })
-        setIsLoading(false)
-        if (res.success) {
-          navigate('/marketplace')
-        }
-      }
-    }, 400)
+    const res =
+      authMode === 'login'
+        ? await login(formData.email, formData.password)
+        : await register({
+            name: formData.name || formData.email.split('@')[0],
+            email: formData.email,
+            password: formData.password,
+          })
+    setIsLoading(false)
+    if (res.success) navigate('/marketplace')
   }
 
-  // Demo login helper
-  const handleQuickLogin = (email, password) => {
+  const handleQuickLogin = async (email, password) => {
     setIsLoading(true)
-    setTimeout(async () => {
-      const res = await login(email, password)
-      setIsLoading(false)
-      if (res.success) navigate('/marketplace')
-    }, 300)
+    const res = await login(email, password)
+    setIsLoading(false)
+    if (res.success) navigate('/marketplace')
   }
 
   return (
@@ -134,7 +100,6 @@ export default function GuestPage() {
               <span><strong>₹</strong> student prices</span>
             </div>
 
-            {/* Demo quick login accounts */}
             <div className="demo-accounts-card">
               <span className="demo-label">Demo Accounts:</span>
               <div className="demo-buttons-group">
@@ -142,7 +107,6 @@ export default function GuestPage() {
                   type="button"
                   className="demo-btn"
                   onClick={() => handleQuickLogin('ananya@campus.edu', 'password123')}
-                  title="Login as Student Buyer (Ananya)"
                 >
                   Student Buyer
                 </button>
@@ -150,7 +114,6 @@ export default function GuestPage() {
                   type="button"
                   className="demo-btn"
                   onClick={() => handleQuickLogin('aarav@campus.edu', 'password123')}
-                  title="Login as Student Seller (Aarav)"
                 >
                   Student Seller
                 </button>
@@ -158,7 +121,6 @@ export default function GuestPage() {
                   type="button"
                   className="demo-btn demo-btn-admin"
                   onClick={() => handleQuickLogin('nikhilpartapsingh@gmail.com', 'password123')}
-                  title="Login as Admin (Nikhil)"
                 >
                   Admin Account
                 </button>
@@ -177,52 +139,61 @@ export default function GuestPage() {
 
             <form className="form-stack" onSubmit={handleSubmit} noValidate>
               {authMode === 'register' && (
-                <InputField
-                  label="Your Name"
-                  name="name"
-                  value={formData.name}
-                  onChange={handleChange}
-                  placeholder="e.g. Nikhil Partap"
-                />
+                <div className="form-field">
+                  <label htmlFor="field-name" className="form-label">Your Name</label>
+                  <input
+                    id="field-name"
+                    name="name"
+                    type="text"
+                    className="form-input"
+                    value={formData.name}
+                    onChange={handleChange}
+                    placeholder="e.g. Nikhil Partap"
+                  />
+                </div>
               )}
 
-              <InputField
-                label="Campus Email"
-                name="email"
-                type="email"
-                value={formData.email}
-                onChange={handleChange}
-                onBlur={handleBlur}
-                error={errors.email}
-                touched={touched.email}
-                placeholder="name@campus.edu"
-                required
-                autoComplete="email"
-              />
+              <div className={`form-field ${errors.email ? 'has-error' : ''}`}>
+                <label htmlFor="field-email" className="form-label">
+                  Campus Email <span className="required-asterisk">*</span>
+                </label>
+                <input
+                  id="field-email"
+                  name="email"
+                  type="email"
+                  className={`form-input ${errors.email ? 'input-error' : ''}`}
+                  value={formData.email}
+                  onChange={handleChange}
+                  placeholder="name@campus.edu"
+                  autoComplete="email"
+                />
+                {errors.email && <span className="field-error-msg">{errors.email}</span>}
+              </div>
 
-              <InputField
-                label="Password"
-                name="password"
-                type="password"
-                value={formData.password}
-                onChange={handleChange}
-                onBlur={handleBlur}
-                error={errors.password}
-                touched={touched.password}
-                placeholder="••••••••"
-                required
-                autoComplete={authMode === 'login' ? 'current-password' : 'new-password'}
-              />
+              <div className={`form-field ${errors.password ? 'has-error' : ''}`}>
+                <label htmlFor="field-password" className="form-label">
+                  Password <span className="required-asterisk">*</span>
+                </label>
+                <input
+                  id="field-password"
+                  name="password"
+                  type="password"
+                  className={`form-input ${errors.password ? 'input-error' : ''}`}
+                  value={formData.password}
+                  onChange={handleChange}
+                  placeholder="••••••••"
+                  autoComplete={authMode === 'login' ? 'current-password' : 'new-password'}
+                />
+                {errors.password && <span className="field-error-msg">{errors.password}</span>}
+              </div>
 
-              <Button
+              <button
                 type="submit"
-                variant="primary"
-                size="lg"
-                isLoading={isLoading}
-                className="full-button"
+                disabled={isLoading}
+                className="btn btn-primary btn-lg full-button"
               >
-                {authMode === 'login' ? 'Sign In' : 'Create Account'}
-              </Button>
+                {isLoading ? 'Please wait...' : authMode === 'login' ? 'Sign In' : 'Create Account'}
+              </button>
             </form>
 
             <button
@@ -231,7 +202,6 @@ export default function GuestPage() {
               onClick={() => {
                 setAuthMode(authMode === 'login' ? 'register' : 'login')
                 setErrors({})
-                setTouched({})
               }}
             >
               {authMode === 'login' ? 'New here? Create an account' : 'Already registered? Sign in'}
@@ -257,7 +227,7 @@ export default function GuestPage() {
 
       <button
         ref={scrollToTopBtnRef}
-        onClick={scrollToTop}
+        onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
         className="scroll-to-top-btn"
         style={{ display: 'none' }}
         aria-label="Scroll to top"

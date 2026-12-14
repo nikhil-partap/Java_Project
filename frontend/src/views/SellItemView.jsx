@@ -4,20 +4,10 @@ import { useDispatch } from 'react-redux'
 import { saveNewListing } from '../store/slices/marketplaceSlice'
 import { useAuth } from '../context/AuthContext'
 import { FALLBACK_IMAGE } from '../data/seedState'
-import { InputField, SelectField, TextAreaField, Button } from '../components/common'
-import { validateText, validatePrice } from '../lib/validation'
 import ImageDropzone from '../components/ImageDropzone'
 import './BuyerMarketplace.css'
 
-const CATEGORY_OPTIONS = [
-  'Books',
-  'Furniture',
-  'Electronics',
-  'Cycles',
-  'Accessories',
-  'Other',
-]
-
+const CATEGORY_OPTIONS = ['Books', 'Furniture', 'Electronics', 'Cycles', 'Accessories', 'Other']
 const CONDITION_OPTIONS = ['Like New', 'Good', 'Fair']
 
 export default function SellItemView() {
@@ -35,99 +25,64 @@ export default function SellItemView() {
     description: '',
   })
   const [errors, setErrors] = useState({})
-  const [touched, setTouched] = useState({})
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   const handleChange = (e) => {
     const { name, value } = e.target
     setFormData((prev) => ({ ...prev, [name]: value }))
-
-    // Clear error dynamically as user types
     if (errors[name]) {
-      setErrors((prev) => ({ ...prev, [name]: null }))
+      setErrors((prev) => ({ ...prev, [name]: '' }))
     }
   }
 
-  const handleBlur = (e) => {
-    const { name, value } = e.target
-    setTouched((prev) => ({ ...prev, [name]: true }))
-    validateField(name, value)
-  }
-
-  const validateField = (name, value) => {
-    let error = null
-    if (name === 'title') {
-      error = validateText(value, 3, 80, 'Item title')
-    } else if (name === 'price') {
-      error = validatePrice(value)
-    } else if (name === 'location') {
-      error = validateText(value, 3, 60, 'Pickup location')
-    } else if (name === 'description') {
-      error = validateText(value, 10, 600, 'Description')
+  const validate = () => {
+    const next = {}
+    if (formData.title.trim().length < 3) next.title = 'Item title must be at least 3 characters.'
+    const priceNum = Number(formData.price)
+    if (formData.price === '' || Number.isNaN(priceNum) || priceNum < 0 || priceNum > 100000) {
+      next.price = 'Price must be between ₹0 and ₹1,00,000.'
     }
-    setErrors((prev) => ({ ...prev, [name]: error }))
-    return error
+    if (formData.location.trim().length < 3) next.location = 'Pickup location must be at least 3 characters.'
+    if (formData.description.trim().length < 10) next.description = 'Description must be at least 10 characters.'
+    return next
   }
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
 
-    // Validate all fields before submission
-    const titleErr = validateText(formData.title, 3, 80, 'Item title')
-    const priceErr = validatePrice(formData.price)
-    const locErr = validateText(formData.location, 3, 60, 'Pickup location')
-    const descErr = validateText(formData.description, 10, 600, 'Description')
-
-    const newErrors = {
-      title: titleErr,
-      price: priceErr,
-      location: locErr,
-      description: descErr,
-    }
-
-    setErrors(newErrors)
-    setTouched({
-      title: true,
-      price: true,
-      location: true,
-      description: true,
-    })
-
-    const hasErrors = Object.values(newErrors).some(Boolean)
-    if (hasErrors) {
+    const nextErrors = validate()
+    setErrors(nextErrors)
+    if (Object.keys(nextErrors).length > 0) {
       showToast('Please correct the highlighted errors before publishing.', 'error')
       return
     }
 
     setIsSubmitting(true)
+    const primaryImage = images.length > 0 ? images[0] : FALLBACK_IMAGE
+    const newListing = {
+      id: `l-${Date.now()}`,
+      ownerId: currentUser?.id || 'u-guest',
+      title: formData.title.trim(),
+      category: formData.category,
+      condition: formData.condition,
+      price: Number(formData.price),
+      location: formData.location.trim(),
+      description: formData.description.trim(),
+      status: 'Available',
+      createdAt: new Date().toISOString(),
+      imageUrl: primaryImage,
+      images: images.length > 0 ? images : [FALLBACK_IMAGE],
+      buyerRequests: [],
+    }
 
-    setTimeout(async () => {
-      const primaryImage = images.length > 0 ? images[0] : FALLBACK_IMAGE
-      const newListing = {
-        id: `l-${Date.now()}`,
-        ownerId: currentUser?.id || 'u-guest',
-        title: formData.title.trim(),
-        category: formData.category,
-        condition: formData.condition,
-        price: Number(formData.price),
-        location: formData.location.trim(),
-        description: formData.description.trim(),
-        status: 'Available',
-        createdAt: new Date().toISOString(),
-        imageUrl: primaryImage,
-        images: images.length > 0 ? images : [FALLBACK_IMAGE],
-        buyerRequests: [],
-      }
-
-      const result = await dispatch(saveNewListing(newListing))
-      setIsSubmitting(false)
-      if (!result.success) {
-        showToast(result.error, 'error')
-        return
-      }
-      showToast('Listing published successfully to the campus marketplace!', 'success')
-      navigate('/my-listings')
-    }, 450)
+    const result = await dispatch(saveNewListing(newListing))
+    setIsSubmitting(false)
+    if (!result.success) {
+      showToast(result.error, 'error')
+      return
+    }
+    showToast('Listing published successfully to the campus marketplace!', 'success')
+    navigate('/my-listings')
   }
 
   return (
@@ -144,91 +99,99 @@ export default function SellItemView() {
         <form className="grid-form two-column" onSubmit={handleSubmit} noValidate>
           <ImageDropzone images={images} setImages={setImages} inputId="sell-image-upload-input" />
 
-          <InputField
-            label="Item Title"
-            name="title"
-            value={formData.title}
-            onChange={handleChange}
-            onBlur={handleBlur}
-            error={errors.title}
-            touched={touched.title}
-            placeholder="e.g. Engineering Mathematics Textbook Vol 1"
-            required
-            className="full-width"
-            helperText="Include key details like subject, brand, or model."
-          />
+          <div className={`form-field full-width ${errors.title ? 'has-error' : ''}`}>
+            <label htmlFor="sell-title" className="form-label">Item Title *</label>
+            <input
+              id="sell-title"
+              name="title"
+              className={`form-input ${errors.title ? 'input-error' : ''}`}
+              value={formData.title}
+              onChange={handleChange}
+              placeholder="e.g. Engineering Mathematics Textbook Vol 1"
+            />
+            {errors.title && <span className="field-error-msg">{errors.title}</span>}
+          </div>
 
-          <SelectField
-            label="Category"
-            name="category"
-            value={formData.category}
-            onChange={handleChange}
-            onBlur={handleBlur}
-            options={CATEGORY_OPTIONS}
-            required
-          />
+          <div className="form-field">
+            <label htmlFor="sell-category" className="form-label">Category *</label>
+            <select
+              id="sell-category"
+              name="category"
+              className="form-select"
+              value={formData.category}
+              onChange={handleChange}
+            >
+              {CATEGORY_OPTIONS.map((opt) => (
+                <option key={opt} value={opt}>{opt}</option>
+              ))}
+            </select>
+          </div>
 
-          <SelectField
-            label="Condition"
-            name="condition"
-            value={formData.condition}
-            onChange={handleChange}
-            onBlur={handleBlur}
-            options={CONDITION_OPTIONS}
-            required
-          />
+          <div className="form-field">
+            <label htmlFor="sell-condition" className="form-label">Condition *</label>
+            <select
+              id="sell-condition"
+              name="condition"
+              className="form-select"
+              value={formData.condition}
+              onChange={handleChange}
+            >
+              {CONDITION_OPTIONS.map((opt) => (
+                <option key={opt} value={opt}>{opt}</option>
+              ))}
+            </select>
+          </div>
 
-          <InputField
-            label="Price (INR ₹)"
-            name="price"
-            type="number"
-            value={formData.price}
-            onChange={handleChange}
-            onBlur={handleBlur}
-            error={errors.price}
-            touched={touched.price}
-            placeholder="e.g. 450"
-            required
-            min="1"
-          />
+          <div className={`form-field ${errors.price ? 'has-error' : ''}`}>
+            <label htmlFor="sell-price" className="form-label">Price (INR ₹) *</label>
+            <input
+              id="sell-price"
+              name="price"
+              type="number"
+              min="1"
+              className={`form-input ${errors.price ? 'input-error' : ''}`}
+              value={formData.price}
+              onChange={handleChange}
+              placeholder="e.g. 450"
+            />
+            {errors.price && <span className="field-error-msg">{errors.price}</span>}
+          </div>
 
-          <InputField
-            label="Pickup Location"
-            name="location"
-            value={formData.location}
-            onChange={handleChange}
-            onBlur={handleBlur}
-            error={errors.location}
-            touched={touched.location}
-            placeholder="e.g. Hostel C Common Room / Library"
-            required
-          />
+          <div className={`form-field ${errors.location ? 'has-error' : ''}`}>
+            <label htmlFor="sell-location" className="form-label">Pickup Location *</label>
+            <input
+              id="sell-location"
+              name="location"
+              className={`form-input ${errors.location ? 'input-error' : ''}`}
+              value={formData.location}
+              onChange={handleChange}
+              placeholder="e.g. Hostel C Common Room / Library"
+            />
+            {errors.location && <span className="field-error-msg">{errors.location}</span>}
+          </div>
 
-          <TextAreaField
-            label="Description"
-            name="description"
-            value={formData.description}
-            onChange={handleChange}
-            onBlur={handleBlur}
-            error={errors.description}
-            touched={touched.description}
-            placeholder="Mention item age, condition details, and any accessories included."
-            rows={4}
-            maxLength={600}
-            showCount
-            required
-            className="full-width"
-          />
+          <div className={`form-field full-width ${errors.description ? 'has-error' : ''}`}>
+            <div className="field-header">
+              <label htmlFor="sell-desc" className="form-label">Description *</label>
+              <span className="char-counter">{formData.description.length} / 600</span>
+            </div>
+            <textarea
+              id="sell-desc"
+              name="description"
+              rows={4}
+              maxLength={600}
+              className={`form-textarea ${errors.description ? 'input-error' : ''}`}
+              value={formData.description}
+              onChange={handleChange}
+              placeholder="Mention item age, condition details, and any accessories included."
+            />
+            {errors.description && <span className="field-error-msg">{errors.description}</span>}
+          </div>
 
           <div className="full-width form-actions-row">
-            <Button
-              type="submit"
-              variant="primary"
-              size="lg"
-              isLoading={isSubmitting}
-            >
-              Publish Listing
-            </Button>
+            <button type="submit" className="btn btn-primary btn-lg" disabled={isSubmitting}>
+              {isSubmitting ? 'Publishing...' : 'Publish Listing'}
+            </button>
           </div>
         </form>
       </div>

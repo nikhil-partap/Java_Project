@@ -93,8 +93,11 @@ public class MySqlStorage {
             try (ResultSet rs = st.executeQuery(
                     "SELECT listing_id, url FROM listing_images ORDER BY listing_id, position")) {
                 while (rs.next()) {
-                    images.computeIfAbsent(rs.getString("listing_id"), k -> new ArrayList<>())
-                            .add(rs.getString("url"));
+                    String listingId = rs.getString("listing_id");
+                    if (!images.containsKey(listingId)) {
+                        images.put(listingId, new ArrayList<>());
+                    }
+                    images.get(listingId).add(rs.getString("url"));
                 }
             }
             try (ResultSet rs = st.executeQuery("SELECT * FROM buyer_requests ORDER BY listing_id, position")) {

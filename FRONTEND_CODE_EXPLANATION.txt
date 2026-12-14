@@ -1,0 +1,470 @@
+================================================================================
+CAMPUS MARKETPLACE — DEEP LINE-BY-LINE FRONTEND (REACT + VITE + REDUX) GUIDE
+================================================================================
+Every JS/JSX/HTML/Config/CSS file in frontend/ explained deeply line-by-line:
+
+PART A — CONFIG & ENTRY FILES
+  1. frontend/package.json                               (Lines 1–30)
+  2. frontend/vite.config.js                             (Lines 1–18)
+  3. frontend/eslint.config.js                           (Lines 1–21)
+  4. frontend/index.html                                 (Lines 1–15)
+  5. frontend/src/index.css                              (Lines 1–32)
+  6. frontend/src/main.jsx                               (Lines 1–20)
+  7. frontend/src/App.jsx                                (Lines 1–59)
+
+PART B — DATA, PERSISTENCE, HTTP API & UTILITIES
+  8. frontend/src/data/seedState.js                      (Lines 1–188)
+  9. frontend/src/lib/storage.js                         (Lines 1–42)
+ 10. frontend/src/lib/api.js                             (Lines 1–99)
+ 11. frontend/src/lib/formatters.js                      (Lines 1–35)
+ 12. frontend/src/lib/imageCompressor.js                 (Lines 1–38)
+
+PART C — STATE MANAGEMENT (REDUX TOOLKIT + AUTH CONTEXT)
+ 13. frontend/src/store/index.js                         (Lines 1–12)
+ 14. frontend/src/store/slices/cartSlice.js              (Lines 1–73)
+ 15. frontend/src/store/slices/marketplaceSlice.js       (Lines 1–223)
+ 16. frontend/src/context/AuthContext.jsx                (Lines 1–283)
+
+PART D — LAYOUT, ROUTE GUARDS & REUSABLE COMPONENTS
+ 17. frontend/src/layouts/AppLayout.jsx                  (Lines 1–25)
+ 18. frontend/src/components/routing/ProtectedRoute.jsx  (Lines 1–16)
+ 19. frontend/src/components/routing/AdminRoute.jsx      (Lines 1–20)
+ 20. frontend/src/components/Brand.jsx                   (Lines 1–11)
+ 21. frontend/src/components/Sidebar.jsx                 (Lines 1–86)
+ 22. frontend/src/components/Topbar.jsx                  (Lines 1–72)
+ 23. frontend/src/components/MarketplaceFilters.jsx      (Lines 1–50)
+ 24. frontend/src/components/ListingCard.jsx             (Lines 1–143)
+ 25. frontend/src/components/ImageCarousel.jsx           (Lines 1–50)
+ 26. frontend/src/components/ImageDropzone.jsx           (Lines 1–65)
+ 27. frontend/src/components/EditListingModal.jsx        (Lines 1–100)
+
+PART E — VIEWS & STYLESHEETS (appended below)
+
+
+================================================================================
+PART A — CONFIG & ENTRY FILES
+================================================================================
+
+--- 1. frontend/package.json (Lines 1–30) ---
+[Line 2]  "name": "campus-marketplace"  -> npm project identifier.
+[Line 3]  "private": true               -> prevents accidental `npm publish`.
+[Line 4]  "version": "0.0.0"            -> local app version.
+[Line 5]  "type": "module"              -> enables ES module `import`/`export` syntax.
+[Lines 6–11] "scripts":
+  - "dev": "vite"         -> launches Vite HMR dev server on port 5173.
+  - "build": "vite build" -> bundles minified JS/CSS into frontend/dist/.
+  - "lint": "eslint ."    -> checks JS/JSX code quality across the folder.
+  - "preview": "vite preview" -> serves dist/ locally to test production build.
+[Lines 12–18] "dependencies":
+  - "@reduxjs/toolkit" (^2.13.0): Redux store, createSlice, Immer immutable updates.
+  - "react" & "react-dom" (^19.2.8): React 19 UI library and DOM renderer.
+  - "react-redux" (^9.3.0): <Provider>, useSelector, useDispatch hooks.
+  - "react-router-dom" (^7.18.4): Client-side SPA routing (<Routes>, <Link>, etc.).
+[Lines 19–29] "devDependencies":
+  - ESLint 10 + react-hooks + react-refresh plugins, browser globals,
+    @types/react (for editor IntelliSense), @vitejs/plugin-react, vite (^8.2.0).
+
+--- 2. frontend/vite.config.js (Lines 1–18) ---
+[Lines 1–2] Imports `defineConfig` from Vite and React plugin.
+[Line 5]  export default defineConfig({
+[Line 6]    plugins: [react()],           -> enables JSX + Fast Refresh HMR.
+[Lines 7–17] server: {
+  - host: '0.0.0.0'                     -> listens on all interfaces (LAN/localhost).
+  - port: 5173                          -> dev URL http://localhost:5173.
+  - proxy: { '/api': { target: 'http://localhost:8080', changeOrigin: true } }
+    * Crucial trick: Frontend fetches relative "/api/listings". Vite intercepts
+      any path starting with "/api" and forwards it to the Java backend on port
+      8080 so browser never sees cross-origin port differences.
+    * If Java backend is down, Vite proxy returns a 500 error (which api.js
+      detects as "offline").
+
+--- 3. frontend/eslint.config.js (Lines 1–21) ---
+[Lines 1–5] Imports ESLint flat-config helpers, browser globals, hooks & refresh plugins.
+[Line 8]  globalIgnores(['dist'])       -> skips generated build output.
+[Lines 9–20] Configures rules for all `**/*.{js,jsx}` files: JS recommended +
+  React Hooks rules (prevents broken hook dependencies) + Vite Fast Refresh check
+  + browser globals (`window`, `document`, `localStorage`, `fetch`).
+
+--- 4. frontend/index.html (Lines 1–15) ---
+[Line 1]  <!doctype html>
+[Line 2]  <html lang="en">
+[Lines 3–10] <head>: UTF-8 charset, SVG favicon (/favicon.svg from public/),
+  responsive viewport, theme-color `#183229` (deep campus green), SEO meta
+  description, `<title>Campus Marketplace</title>`.
+[Lines 11–14] <body>:
+  - Line 12: `<div id="root"></div>` — empty container React takes over.
+  - Line 13: `<script type="module" src="/src/main.jsx"></script>` — loads JS entry.
+
+--- 5. frontend/src/index.css (Lines 1–32) ---
+[Lines 1–3]   `* { box-sizing: border-box; }` -> padding/borders stay inside width.
+[Lines 5–7]   `html { scroll-behavior: smooth; }` -> smooth animated `window.scrollTo`.
+[Lines 9–15]  `body`: removes default 8px margin, sets Arial/Helvetica font,
+  1.5 line-height, `#1e293b` dark slate text, `#f8fafc` off-white background.
+[Lines 17–22] Makes buttons/inputs/selects/textareas inherit body font instead
+  of ugly browser defaults.
+[Lines 24–27] Images stay responsive (`max-width: 100%`) and block-level (no
+  baseline gap underneath).
+[Lines 29–32] Links inherit text color and remove default underline.
+
+--- 6. frontend/src/main.jsx (Lines 1–20) ---
+[Lines 1–8] Imports StrictMode, createRoot, Redux Provider, BrowserRouter, store,
+  AuthProvider, index.css, App.
+[Lines 10–19] `createRoot(document.getElementById('root')).render(...)`:
+  - `<StrictMode>`: runs extra dev checks (double-renders in dev to catch bugs).
+  - `<Provider store={store}>`: injects Redux store across the whole tree.
+  - `<AuthProvider>`: manages auth/users/backendOnline and triggers initial `/api/state` sync.
+  - `<BrowserRouter>`: uses HTML5 History API for clean URLs (`/marketplace`).
+  - `<App />`: root route switchboard.
+
+--- 7. frontend/src/App.jsx (Lines 1–59) ---
+[Lines 1–16] Imports Routes, Route, Navigate, App.css, AppLayout, route guards,
+  and all 11 page view components.
+[Lines 18–59] Route table:
+  - Line 22: `/guest` -> `<GuestPage />` (unauthenticated landing & login/signup).
+  - Line 25: `/` -> `<Navigate to="/marketplace" replace />`.
+  - Lines 28–53: Parent layout route `<ProtectedRoute><AppLayout /></ProtectedRoute>`
+    containing 9 nested routes rendered inside `<Outlet />`:
+    * `/marketplace` -> `<BuyerMarketplace />`
+    * `/item/:id`    -> `<ProductDetailView />` (`:id` read via `useParams()`)
+    * `/cart`        -> `<CartView />`
+    * `/sell`        -> `<SellItemView />`
+    * `/my-listings` -> `<MyListings />`
+    * `/requests`    -> `<BuyerRequests />`
+    * `/profile`     -> `<ProfileView />`
+    * `/purchases`   -> `<PurchaseHistory />`
+    * `/admin`       -> `<AdminRoute><AdminView /></AdminRoute>`
+  - Line 56: `*` -> `<NotFoundView />` for any unknown URL.
+
+
+================================================================================
+PART B — DATA, PERSISTENCE, HTTP API & UTILITIES
+================================================================================
+
+--- 8. frontend/src/data/seedState.js (Lines 1–188) ---
+[Line 1]   `STORAGE_KEY = 'campus-marketplace-state'` (localStorage key).
+[Lines 3–4] `FALLBACK_IMAGE`: placeholder SVG/PNG URL when an item has no photo.
+[Lines 6–16] `blankProfile`: default shape for newly created offline user objects.
+[Lines 18–188] `seedState`:
+  - `dataVersion: 3` -> schema version for localStorage migration in storage.js.
+  - `currentUserId: null` -> starts logged out.
+  - `users` (Lines 21–100): 6 accounts (`u1`..`u5` + `u-admin`), identical to
+    `backend/src/com/campusmarketplace/service/SeedData.java`.
+  - `listings` (Lines 101–186): 5 items (`l1`..`l5`); `l1` has `status: 'Pending'`
+    and one `buyerRequest` (`r1` from `u2`).
+  - `purchaseHistory: []` (Line 187).
+
+--- 9. frontend/src/lib/storage.js (Lines 1–42) ---
+Loads localStorage state safely:
+[Lines 3–5] Reads `localStorage.getItem(STORAGE_KEY)`. If missing, returns `seedState`.
+[Lines 7–11] `JSON.parse(raw)`; reads saved `users` and `listings` arrays,
+  falling back to `seedState.users` / `seedState.listings` if absent.
+[Lines 12–14] Keeps `currentUserId` ONLY if that user still exists AND
+  `!user.isBlocked` (auto-logs out blocked users on reload).
+[Lines 16–37] Normalizes missing fields on every user (`role`, `isBlocked`) and
+  every listing (`buyerRequests`, `createdAt`, `imageUrl`, `images`, `status`).
+[Lines 38–40] Catch block returns `seedState` if localStorage JSON was corrupted.
+
+--- 10. frontend/src/lib/api.js (Lines 1–99) ---
+[Line 9] `TIMEOUT_MS = 4000` (4-second timeout per HTTP call).
+[Lines 12–19] Pub/sub observer (`statusListeners` Set):
+  - `subscribeBackendStatus(listener)` registers callback & returns unsubscribe fn.
+  - `setBackendStatus(online)` notifies Topbar whether backend is online/offline.
+[Lines 21–25] `offlineError(msg)`: creates an `Error` with `.offline = true`.
+[Lines 27–69] `async function request(path, { method = 'GET', body } = {})`:
+  - Lines 28–29: Creates `AbortController` and schedules `controller.abort()` at 4s.
+  - Lines 31–44: Calls `fetch('/api' + path, ...)` with JSON Content-Type if
+    `body !== undefined`. On network error or abort timeout, sets backend offline
+    and throws `offlineError()`. Always clears timer in `finally`.
+  - Line 47: `const data = await response.json().catch(() => null)` safely parses
+    JSON without throwing on empty/HTML responses.
+  - Lines 49–57: If `response.ok` (2xx): if `data === null` (meaning Vite served
+    HTML instead of proxying to Java), treats as offline; else marks online and
+    returns `data`.
+  - Lines 59–63: If `response.status >= 500 && !data?.error`: Vite's proxy returns
+    an empty 500 when localhost:8080 isn't listening -> marks offline & throws
+    `offlineError()`.
+  - Lines 65–68: Otherwise (400/401/403/404/409 JSON error from Java backend),
+    marks backend ONLINE and throws an Error carrying `err.status` and message.
+[Lines 72–99] Thin typed endpoint wrappers:
+  - `getHealth()`, `getState()`, `login(email, password)`, `register(userData)`,
+    `updateUser(id, patch)`, `toggleUserBlock(id)`, `getListings({category, search, sort})`,
+    `createListing(listing)`, `updateListing(id, patch)`, `deleteListing(id)`,
+    `addBuyerRequest(listingId, buyerRequest)`, `purchaseListing(listingId, buyerId)`,
+    `getPurchases()`, `getStats()`.
+
+--- 11. frontend/src/lib/formatters.js (Lines 1–35) ---
+- Lines 1–10: `formatInr(value)` / `formatINR`: formats numeric value as Indian
+  Rupees (`₹2,400`) via `Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 })`.
+- Lines 12–20: `formatStamp(value)`: formats ISO timestamp into readable Indian
+  date & short time (`20 Aug 2026, 3:00 pm`), or `'Recently'` if invalid.
+- Lines 22–35: `formatRelativeTime(dateInput)`: returns `'Just now'` (<60s),
+  `'Xm ago'` (<1h), `'Xh ago'` (<1d), `'Xd ago'` (<7d), or `formatStamp(...)`.
+
+--- 12. frontend/src/lib/imageCompressor.js (Lines 1–38) ---
+- `compressImage(file, maxDim = 800, quality = 0.7)` returns a Promise:
+  * Line 3–6: Rejects non-image files by resolving `null`.
+  * Line 8–9, 36: Reads file as base64 Data URL via `FileReader.readAsDataURL`.
+  * Lines 10–33: Loads base64 into `new Image()`, scales width/height proportionally
+    so neither exceeds 800px, draws onto an HTML5 `<canvas>`, and exports a
+    70%-quality JPEG base64 string (`canvas.toDataURL('image/jpeg', quality)`).
+    This keeps database/localStorage payloads small and fast.
+
+
+================================================================================
+PART C — STATE MANAGEMENT (REDUX TOOLKIT + AUTH CONTEXT)
+================================================================================
+
+--- 14. frontend/src/store/index.js (Lines 1–12) ---
+- Calls Redux Toolkit's `configureStore({ reducer: { marketplace, cart } })`
+  combining both slices and auto-enabling Redux Thunk middleware + DevTools.
+
+--- 15. frontend/src/store/slices/cartSlice.js (Lines 1–73) ---
+- Line 3: `CART_STORAGE_KEY = 'campus-marketplace-cart'`.
+- Lines 5–16: `loadInitialCart()` reads persisted cart array from `localStorage`.
+- Lines 22–42 (`addToCart`): skips if item ID already in `state.items`; otherwise
+  pushes item summary + `addedAt` timestamp (Immer allows direct `.push()`) and
+  persists to `localStorage`.
+- Lines 43–51 (`removeFromCart`): filters out matching ID and saves `localStorage`.
+- Lines 52–59 (`clearCart`): resets `items = []` and removes `localStorage` key.
+- Lines 65–72: Selectors `selectCartItems`, `selectCartCount`,
+  `selectCartTotalPrice` (reduces prices), `selectIsInCart(listingId)`.
+
+--- 16. frontend/src/store/slices/marketplaceSlice.js (Lines 1–223) ---
+- Lines 6–13: Hydrates `listings` and `purchaseHistory` from `loadState()`.
+- Lines 15–30: `syncToLocalStorage()` updates only `listings` and
+  `purchaseHistory` keys inside `STORAGE_KEY` JSON (preserving `users`).
+- Lines 32–116 (`reducers`):
+  * `addListing`: `unshift`s listing to top of array + syncs localStorage.
+  * `updateListing`: finds index by `id`, merges `{ ...existing, ...updated }`.
+  * `deleteListing`: removes matching `id` via `.filter()`.
+  * `markListingSold`: offline fallback — marks `status = 'Sold'`, builds a
+    `p-${Date.now()}` purchase record (defaulting buyerId to first request or
+    `'unknown'`), unshifts to `purchaseHistory`.
+  * `addBuyerRequest`: offline fallback — ensures `buyerRequests` is an array,
+    unshifts request, flips `'Available'` -> `'Pending'`.
+  * `setMarketplaceData`: replaces state with server `/api/state` response and
+    normalizes `buyerRequests`, `imageUrl`, `images`, `status`.
+  * `applyPurchase`: applies server `Purchase` object from `POST .../purchase`,
+    marks listing `'Sold'`, prepends purchase to `purchaseHistory`.
+  * `setLoading`, `setError`.
+- Lines 131–211: Five straightforward `async` Redux thunks (`saveNewListing`,
+  `saveListingEdit`, `removeListing`, `sendBuyerRequest`, `purchaseListing`):
+  * Each tries its `api.*()` call first. On success, dispatches the server data
+    and returns `{ success: true }`.
+  * In `catch (err)`: if `err.offline === true`, dispatches the local offline
+    reducer fallback and returns `{ success: true, offline: true }`.
+  * If the backend returned a real HTTP error (e.g., 409 Conflict "already sold"),
+    returns `{ success: false, error: err.message }` without modifying state.
+- Lines 213–223: Exported selectors (`selectAllListings`,
+  `selectAvailableListings`, `selectListingById`, `selectMyListings`,
+  `selectPurchaseHistory`, `selectIsLoading`).
+
+--- 17. frontend/src/context/AuthContext.jsx (Lines 1–283) ---
+- Lines 11–18 (`mergeServerUser`): keeps local `password` when merging server
+  user data (because the Java API omits `password` from `User.toMap()`).
+- Lines 23–27: Initializes `appState` from `loadState()`, `toast`, `toastTimer`
+  ref, and `backendOnline` (`null` until first API call finishes).
+- Line 30: `useEffect(() => api.subscribeBackendStatus(setBackendOnline), [])`
+  connects Topbar's online/offline pill to `api.js`.
+- Lines 34–54: On mount, calls `api.getState()`. If backend is up, merges server
+  `users` into `appState` and dispatches `setMarketplaceData(...)` to Redux so
+  MySQL becomes the source of truth. If offline, silently keeps `localStorage`.
+- Lines 57–71: `upsertUser()` (adds or updates a user in `appState.users`) and
+  `serverFailure(err)` (shows error toast and returns `{ success: false, error }`).
+- Lines 74–89: `useEffect` persists `users` and `currentUserId` to `localStorage`
+  whenever either changes.
+- Lines 92–102: Clears pending timeout on unmount; `showToast(msg, type)` sets
+  toast for 3,000 ms.
+- Lines 104–108: Computes `currentUser` (must exist AND not be blocked),
+  `isAuthenticated`, `isAdmin`, `userMode`.
+- Lines 110–142 (`login`): normalizes email; tries `api.login()`, stores password
+  locally via `upsertUser(user, { password })`, sets `currentUserId`. If offline,
+  verifies against `appState.users` locally and blocks suspended accounts.
+- Lines 144–187 (`register`): validates non-empty email/password, calls
+  `api.register()` (or creates local `u-${crypto.randomUUID()}` user if offline).
+- Lines 189–192 (`logout`): sets `currentUserId: null` and shows toast.
+- Lines 194–213 (`toggleMode`): flips `'buyer'` <-> `'seller'` via
+  `api.updateUser(id, { mode })` or local update if offline.
+- Lines 215–236 (`updateProfile`): sends editable fields (`name, phone, department,
+  year, bio`) to `PUT /api/users/{id}` (keeping `email`/`password` local-only).
+- Lines 238–255 (`toggleUserBlock`): calls `POST /api/users/{id}/toggle-block`
+  or toggles `isBlocked` locally when offline.
+- Lines 257–283: Exposes context value and `useAuth()` consumer hook.
+
+
+================================================================================
+PART D — LAYOUT, ROUTE GUARDS & REUSABLE COMPONENTS
+================================================================================
+
+--- 18. layouts/AppLayout.jsx (Lines 1–25) ---
+- Persistent shell for logged-in pages: `<Sidebar />` + `<main className="workspace">`
+  containing `<Topbar />`, conditional `.flash-message` toast (`role="status"`),
+  and React Router's `<Outlet />` where the active route component renders.
+
+--- 19. components/routing/ProtectedRoute.jsx (Lines 1–16) ---
+- Reads `isAuthenticated` from `useAuth()`. If false, returns
+  `<Navigate to="/guest" state={{ from: location }} replace />` so unauthenticated
+  visitors cannot view internal routes.
+
+--- 20. components/routing/AdminRoute.jsx (Lines 1–20) ---
+- First checks `isAuthenticated` (redirects to `/guest` if false), then checks
+  `isAdmin` (redirects regular users to `/marketplace`). Only admins render children.
+
+--- 21. components/Brand.jsx (Lines 1–11) ---
+- Renders `.brand` logo with stylized `"C"` mark and `"Campus Marketplace"` text.
+
+--- 22. components/Sidebar.jsx (Lines 1–86) ---
+- Computes `myListings`, `myRequests` (via `.flatMap()`), and 2-letter uppercase
+  `initials` from `currentUser.name`.
+- `navLinkItem(to, symbol, label, count)` builds a `<NavLink>` that adds class
+  `"active"` on the current URL and displays an optional numeric badge.
+- Conditionally renders **Seller Studio** links (`/sell`, `/my-listings`,
+  `/requests`) ONLY when `currentUser.mode === 'seller'`, and **Administration**
+  link (`/admin`) ONLY when `currentUser.role === 'admin'`.
+- Bottom footer displays user avatar, name, mode, and logout button (`onClick={logout}`).
+
+--- 23. components/Topbar.jsx (Lines 1–72) ---
+- Looks up `location.pathname` in `ROUTE_TITLES` (or `/item/` prefix) to show a
+  dynamic `<h1>` title & subtitle.
+- Renders live `backendOnline` status dot (`● Backend: online/offline`), Cart
+  link with `cartCount` badge, and Buyer/Seller mode switch button (`toggleMode`).
+
+--- 24. components/MarketplaceFilters.jsx (Lines 1–50) ---
+- Controlled UI bar containing:
+  * Text search `<input>` updating `searchTerm`
+  * Category `<select>` (`"All"` + unique `categories`) updating `selectedCategory`
+  * Range slider `<input type="range" min="100" max="50000" step="100">` updating
+    `maxPrice` via `Number(e.target.value)`.
+
+--- 25. components/ListingCard.jsx (Lines 1–143) ---
+- Props: `listing`, `currentUser`, `onDelete`, `onEdit`, `onRequest`, `onMarkSold`.
+- Lines 21–26: `handleAddToCart` stops click propagation and dispatches
+  `addToCart(listing)` + toast.
+- Lines 30–52: Image wrapped in `<Link to="/item/{id}">` with `loading="lazy"`,
+  owner-only `"✎ Edit"` button, and status pill (`status-available`/`pending`/`sold`).
+- Lines 54–81: Category, clickable title link, `formatInr(price)`, description,
+  condition/location, seller avatar initial, name, and `formatStamp(createdAt)`.
+- Lines 83–139: Conditional footer:
+  * Logged-in owner: `"Mark as sold"` (or `"Sold"`) + `"Delete listing"`.
+  * Logged-in buyer & Available: `"Quick Inquire"` + `"+ Cart"` / `"✓ In Cart"`.
+  * Guest (`!currentUser`): `"View Details"` link.
+
+--- 26. components/ImageCarousel.jsx (Lines 1–50) ---
+- Maintains active `index` state (starts `0`).
+- Builds `list` from `images`, `[imageUrl]`, or `[FALLBACK_IMAGE]`.
+- Renders active `<img>`, plus left/right arrow buttons (`e.stopPropagation()`)
+  and dot indicators when `list.length > 1`.
+
+--- 27. components/ImageDropzone.jsx (Lines 1–65) ---
+- Lines 7–15 (`handleFiles`): iterates dropped/selected `FileList`, skips non-
+  images, awaits `compressImage(file)`, appends each base64 JPEG to `images`.
+- Lines 20–44: Dropzone box tracks `isDragging` on `onDragOver`/`onDragLeave`/
+  `onDrop` and connects a `<label>` to a hidden `<input type="file" multiple>`.
+- Lines 46–62: Preview thumbnail grid with `"✕"` button removing image at `idx`.
+
+--- 28. components/EditListingModal.jsx (Lines 1–100) ---
+- Outer `EditListingModal` returns `null` if `!listing`; otherwise mounts a
+  fresh `EditListingForm` initialized with the listing's current values.
+- `handleSubmit` prevents reload, converts `price` to `Number(price)`, syncs
+  `images` & `imageUrl = images[0]`, calls `onSave(listing.id, ...)`, and closes.
+- Overlay `onClick={onClose}` closes modal; inner card `onClick={(e) => e.stopPropagation()}`
+  prevents clicks inside the form from closing it.
+
+
+================================================================================
+PART E — PAGE VIEWS & STYLESHEETS
+================================================================================
+
+--- 28. views/GuestPage.jsx (Lines 1–239) ---
+Public landing + authentication view (`/guest`):
+- Lines 10–19: Reads `login`, `register`, `isAuthenticated`, `users` from
+  `useAuth()`, available `listings` from Redux, and tracks `authMode`,
+  `formData`, `errors`, `isLoading`, and `scrollToTopBtnRef`.
+- Lines 21–33: Auto-navigates to `/marketplace` if already logged in, and toggles
+  floating `"↑ Top"` button when `window.scrollY > 300`.
+- Lines 35–78: `handleChange` updates `formData` & clears field error; `validate()`
+  performs simple inline email (`includes('@')`, `includes('.')`) and password
+  (`length >= 6`) checks; `handleSubmit` awaits `login()` or `register()` and
+  navigates to `/marketplace` on success.
+- Lines 80–85: `handleQuickLogin` logs into demo accounts (`ananya@campus.edu`,
+  `aarav@campus.edu`, `nikhilpartapsingh@gmail.com` with `password123`).
+- Lines 138–221: Plain HTML `<input>` / `<button>` form for Login/Signup plus
+  public `<ListingCard />` preview grid.
+
+--- 29. views/BuyerMarketplace.jsx (Lines 1–221) ---
+Main marketplace feed (`/marketplace`):
+- Lines 14–27: Reads `currentUser`, `users`, `showToast` from `AuthContext` and
+  available listings from Redux (`selectAvailableListings`), joining each
+  listing's `owner` object.
+- Lines 29–68: Filter/sort/edit state plus `wishlist` and `recentlyViewed`
+  persisted in `localStorage` (`cb_wishlist`, `cb_recently_viewed`).
+- Lines 70–88: `toggleWishlist()` adds/removes ID; `handleOpenDetail()` saves
+  to `recentlyViewed` and navigates directly to `/item/${listing.id}` (using
+  `ProductDetailView` instead of a duplicate modal).
+- Lines 90–120: `handleDeleteListing`, `handleSaveEdit`, category extraction,
+  text/category/price filtering, and sorting (`newest`, `price-low`, `price-high`).
+- Lines 122–221: Renders banner, `<MarketplaceFilters>`, sort bar, `<ListingCard>`
+  grid with heart button, Recently Viewed strip, and `<EditListingModal>`.
+
+--- 30. views/ProductDetailView.jsx (Lines 1–216) ---
+Dedicated full-page item view (`/item/:id`):
+- Reads `:id` via `useParams()`, resolves listing & owner, supports `Add to Cart`,
+  and renders an inline `Direct Inquiry` form dispatching `sendBuyerRequest(...)`
+  with standard HTML `<button>` controls.
+
+--- 31. views/CartView.jsx (Lines 1–190) ---
+Shopping cart & batch inquiry checkout (`/cart`):
+- Displays `cartItems`, `totalPrice`, per-item Remove buttons, and an `async`
+  `handleCheckout` dispatching `sendBuyerRequest` in parallel (`Promise.all`) for
+  every cart item before clearing the cart.
+
+--- 32. views/SellItemView.jsx (Lines 1–210) ---
+Seller listing creation form (`/sell`):
+- Uses `<ImageDropzone>` + standard HTML `<input>`, `<select>`, `<textarea>`,
+  and `<button>` elements with inline `validate()` checks (title >= 3, price
+  0..100,000, location >= 3, description >= 10), then dispatches
+  `saveNewListing(newListing)` and navigates to `/my-listings`.
+
+--- 33. views/MyListings.jsx (Lines 1–103) ---
+Seller inventory management (`/my-listings`):
+- Lists current user's items with summary cards (`Total listings`, `Buyer interest`),
+  delete (`removeListing`), edit (`EditListingModal`), and mark-sold
+  (`purchaseListing` -> calls `POST /api/listings/{id}/purchase`, handling 409
+  conflict toasts).
+
+--- 34. views/BuyerRequests.jsx (Lines 1–73) ---
+Seller's incoming buyer inquiry inbox (`/requests`):
+- Displays each seller listing and its received `buyerRequests` with buyer name,
+  message, offer tag, and status pill.
+
+--- 35. views/ProfileView.jsx (Lines 1–191) ---
+Student profile view & editor (`/profile`):
+- Left summary card + right edit form using standard HTML `<input>`/`<textarea>`/
+  `<button>` controls and inline checks calling `updateProfile(...)`.
+
+--- 36. views/PurchaseHistory.jsx (Lines 1–51) ---
+Buyer's completed orders (`/purchases`):
+- Lists purchases where `buyerId === currentUser.id` with seller name, price,
+  and formatted timestamp.
+
+--- 37. views/AdminView.jsx (Lines 1–101) ---
+Admin moderation dashboard (`/admin`, guarded by `<AdminRoute>`):
+- Fetches live metrics from `GET /api/stats` (`MarketplaceMonitorThread`),
+  renders 6 KPI cards (`Listings`, `Available`, `Sold`, `Users`, `Orders`,
+  `Revenue`), and lets admins Block/Unblock users or Delete listings.
+
+--- 38. views/NotFoundView.jsx (Lines 1–23) ---
+- Fallback 404 screen with links back to `/marketplace` and `/`.
+
+--- 39. Stylesheets Overview ---
+- `frontend/src/index.css` (Lines 1–32): Base reset.
+- `frontend/src/App.css` (1,678 lines): Main design system (`.app-shell`,
+  `.sidebar`, `.topbar`, `.guest-page`, `.auth-card`, `.market-card`, `.form-field`,
+  `.btn`, `.profile-layout`, `.admin-layout`, `.cart-grid`, `.product-detail-view`,
+  `.flash-message`) and responsive breakpoints (`@media (max-width: 900px)` and
+  `768px`).
+- `frontend/src/views/BuyerMarketplace.css` (542 lines): Marketplace banner,
+  filters, sort controls, wishlist heart, recently viewed strip, dropzone,
+  carousel arrows/dots, and edit modal styles.
+================================================================================
+================================================================================

@@ -3,7 +3,7 @@ package com.campusmarketplace.model;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** OOP + INHERITANCE: an offer/request a buyer sends on a listing. Immutable (all final). */
+/** An offer/message sent by a buyer on a listing. */
 public class BuyerRequest extends BaseEntity {
 
     private final String buyerId;
@@ -35,7 +35,7 @@ public class BuyerRequest extends BaseEntity {
         map.put("id", getId());
         map.put("buyerId", buyerId);
         map.put("message", message);
-        map.put("offerPrice", offerPrice); // AUTOBOXING: double -> Double
+        map.put("offerPrice", offerPrice);
         map.put("status", status);
         map.put("createdAt", createdAt);
         return map;

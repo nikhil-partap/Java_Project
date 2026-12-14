@@ -3,7 +3,7 @@ package com.campusmarketplace.model;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** OOP + INHERITANCE: an immutable record of a completed order (all fields final). */
+/** Immutable receipt created when a listing is bought. */
 public class Purchase extends BaseEntity {
 
     private final String listingId;

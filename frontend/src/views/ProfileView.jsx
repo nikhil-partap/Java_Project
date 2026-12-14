@@ -1,7 +1,5 @@
 import { useState } from 'react'
 import { useAuth } from '../context/AuthContext'
-import { InputField, TextAreaField, Button } from '../components/common'
-import { validateText, validateEmail, validatePhone } from '../lib/validation'
 
 export default function ProfileView() {
   const { currentUser, updateProfile, showToast } = useAuth()
@@ -16,7 +14,6 @@ export default function ProfileView() {
     bio: currentUser?.bio || '',
   })
   const [errors, setErrors] = useState({})
-  const [touched, setTouched] = useState({})
   const [isSaving, setIsSaving] = useState(false)
 
   const initials = (currentUser?.name || 'U')
@@ -30,55 +27,37 @@ export default function ProfileView() {
     const { name, value } = e.target
     setFormData((prev) => ({ ...prev, [name]: value }))
     if (errors[name]) {
-      setErrors((prev) => ({ ...prev, [name]: null }))
+      setErrors((prev) => ({ ...prev, [name]: '' }))
     }
   }
 
-  const handleBlur = (e) => {
-    const { name, value } = e.target
-    setTouched((prev) => ({ ...prev, [name]: true }))
-
-    let error = null
-    if (name === 'name') error = validateText(value, 2, 50, 'Full name')
-    if (name === 'email') error = validateEmail(value)
-    if (name === 'phone') error = validatePhone(value)
-    setErrors((prev) => ({ ...prev, [name]: error }))
-  }
-
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
 
-    const nameErr = validateText(formData.name, 2, 50, 'Full name')
-    const emailErr = validateEmail(formData.email)
-    const phoneErr = validatePhone(formData.phone)
-
-    const newErrors = {
-      name: nameErr,
-      email: emailErr,
-      phone: phoneErr,
+    const next = {}
+    if (formData.name.trim().length < 2) next.name = 'Full name must be at least 2 characters.'
+    if (!formData.email.trim().includes('@')) next.email = 'Please enter a valid email address.'
+    if (formData.phone.trim() && formData.phone.trim().length < 10) {
+      next.phone = 'Enter a valid phone number (at least 10 digits).'
     }
 
-    setErrors(newErrors)
-    setTouched({ name: true, email: true, phone: true })
-
-    if (Object.values(newErrors).some(Boolean)) {
+    setErrors(next)
+    if (Object.keys(next).length > 0) {
       showToast('Please fix the errors in your profile details.', 'error')
       return
     }
 
     setIsSaving(true)
-    setTimeout(async () => {
-      await updateProfile({
-        name: formData.name.trim(),
-        email: formData.email.trim().toLowerCase(),
-        phone: formData.phone.trim(),
-        password: formData.password,
-        department: formData.department.trim(),
-        year: formData.year.trim(),
-        bio: formData.bio.trim(),
-      })
-      setIsSaving(false)
-    }, 350)
+    await updateProfile({
+      name: formData.name.trim(),
+      email: formData.email.trim().toLowerCase(),
+      phone: formData.phone.trim(),
+      password: formData.password,
+      department: formData.department.trim(),
+      year: formData.year.trim(),
+      bio: formData.bio.trim(),
+    })
+    setIsSaving(false)
   }
 
   return (
@@ -113,79 +92,97 @@ export default function ProfileView() {
         </div>
 
         <form className="grid-form two-column" onSubmit={handleSubmit} noValidate>
-          <InputField
-            label="Full Name"
-            name="name"
-            value={formData.name}
-            onChange={handleChange}
-            onBlur={handleBlur}
-            error={errors.name}
-            touched={touched.name}
-            required
-          />
+          <div className={`form-field ${errors.name ? 'has-error' : ''}`}>
+            <label htmlFor="prof-name" className="form-label">Full Name *</label>
+            <input
+              id="prof-name"
+              name="name"
+              className={`form-input ${errors.name ? 'input-error' : ''}`}
+              value={formData.name}
+              onChange={handleChange}
+            />
+            {errors.name && <span className="field-error-msg">{errors.name}</span>}
+          </div>
 
-          <InputField
-            label="Campus Email"
-            name="email"
-            type="email"
-            value={formData.email}
-            onChange={handleChange}
-            onBlur={handleBlur}
-            error={errors.email}
-            touched={touched.email}
-            required
-          />
+          <div className={`form-field ${errors.email ? 'has-error' : ''}`}>
+            <label htmlFor="prof-email" className="form-label">Campus Email *</label>
+            <input
+              id="prof-email"
+              name="email"
+              type="email"
+              className={`form-input ${errors.email ? 'input-error' : ''}`}
+              value={formData.email}
+              onChange={handleChange}
+            />
+            {errors.email && <span className="field-error-msg">{errors.email}</span>}
+          </div>
 
-          <InputField
-            label="Phone Number"
-            name="phone"
-            value={formData.phone}
-            onChange={handleChange}
-            onBlur={handleBlur}
-            error={errors.phone}
-            touched={touched.phone}
-            placeholder="+91 98765 43210"
-          />
+          <div className={`form-field ${errors.phone ? 'has-error' : ''}`}>
+            <label htmlFor="prof-phone" className="form-label">Phone Number</label>
+            <input
+              id="prof-phone"
+              name="phone"
+              className={`form-input ${errors.phone ? 'input-error' : ''}`}
+              value={formData.phone}
+              onChange={handleChange}
+              placeholder="+91 98765 43210"
+            />
+            {errors.phone && <span className="field-error-msg">{errors.phone}</span>}
+          </div>
 
-          <InputField
-            label="Password"
-            name="password"
-            type="password"
-            value={formData.password}
-            onChange={handleChange}
-            required
-          />
+          <div className="form-field">
+            <label htmlFor="prof-pass" className="form-label">Password *</label>
+            <input
+              id="prof-pass"
+              name="password"
+              type="password"
+              className="form-input"
+              value={formData.password}
+              onChange={handleChange}
+            />
+          </div>
 
-          <InputField
-            label="Department"
-            name="department"
-            value={formData.department}
-            onChange={handleChange}
-            placeholder="e.g. Computer Science & Engineering"
-          />
+          <div className="form-field">
+            <label htmlFor="prof-dept" className="form-label">Department</label>
+            <input
+              id="prof-dept"
+              name="department"
+              className="form-input"
+              value={formData.department}
+              onChange={handleChange}
+              placeholder="e.g. Computer Science & Engineering"
+            />
+          </div>
 
-          <InputField
-            label="Year of Study"
-            name="year"
-            value={formData.year}
-            onChange={handleChange}
-            placeholder="e.g. 3rd Year"
-          />
+          <div className="form-field">
+            <label htmlFor="prof-year" className="form-label">Year of Study</label>
+            <input
+              id="prof-year"
+              name="year"
+              className="form-input"
+              value={formData.year}
+              onChange={handleChange}
+              placeholder="e.g. 3rd Year"
+            />
+          </div>
 
-          <TextAreaField
-            label="Bio / Hostel Info"
-            name="bio"
-            value={formData.bio}
-            onChange={handleChange}
-            placeholder="Hostel block, room area, or best times to meet on campus."
-            rows={3}
-            className="full-width"
-          />
+          <div className="form-field full-width">
+            <label htmlFor="prof-bio" className="form-label">Bio / Hostel Info</label>
+            <textarea
+              id="prof-bio"
+              name="bio"
+              rows={3}
+              className="form-textarea"
+              value={formData.bio}
+              onChange={handleChange}
+              placeholder="Hostel block, room area, or best times to meet on campus."
+            />
+          </div>
 
           <div className="full-width form-actions-row">
-            <Button type="submit" variant="primary" isLoading={isSaving}>
-              Save Profile Changes
-            </Button>
+            <button type="submit" className="btn btn-primary btn-md" disabled={isSaving}>
+              {isSaving ? 'Saving...' : 'Save Profile Changes'}
+            </button>
           </div>
         </form>
       </div>

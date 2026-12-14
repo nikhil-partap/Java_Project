@@ -3,14 +3,11 @@ import { selectPurchaseHistory } from '../store/slices/marketplaceSlice'
 import { useAuth } from '../context/AuthContext'
 import { formatInr, formatStamp } from '../lib/formatters'
 
-export default function PurchaseHistory({ purchases: propPurchases, users: propUsers }) {
-  const { currentUser, users: authUsers } = useAuth()
+export default function PurchaseHistory() {
+  const { currentUser, users = [] } = useAuth()
   const allPurchases = useSelector(selectPurchaseHistory)
 
-  const users = propUsers || authUsers || []
-  const purchases =
-    propPurchases ||
-    allPurchases.filter((p) => p.buyerId === currentUser?.id)
+  const purchases = allPurchases.filter((p) => p.buyerId === currentUser?.id)
 
   return (
     <section className="panel purchase-panel">
