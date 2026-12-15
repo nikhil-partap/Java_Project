@@ -16,457 +16,309 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.UUID;
 
 /**
- * Holds marketplace data in lists and enforces all business rules + MySQL persistence.
+ * All the rules of the marketplace.
+ * Data is read from MySQL once at startup and kept in these lists. Every change is also saved to MySQL.
+ * The public methods are synchronized, so only one thread can use the lists at a time.
  */
 public class MarketplaceService {
 
-    private final List<User> users = Collections.synchronizedList(new ArrayList<>());
-    private final List<Listing> listings = Collections.synchronizedList(new ArrayList<>());
-    private final List<Purchase> purchases = Collections.synchronizedList(new ArrayList<>());
-
-    private int userCounter = 0;
-    private int listingCounter = 0;
-    private int requestCounter = 0;
-    private int purchaseCounter = 0;
-    private int ordersProcessed = 0;
-
     private final MySqlStorage storage;
+    private final List<User> users;
+    private final List<Listing> listings;
+    private final List<Purchase> purchases;
 
     public MarketplaceService(MySqlStorage storage) throws SQLException {
         this.storage = storage;
 
         if (storage.isEmpty()) {
             System.out.println("Database is empty, inserting demo data.");
-            for (User u : SeedData.users()) storage.saveUser(u);
-            for (Listing l : SeedData.listings()) storage.saveListing(l);
+            for (User user : SeedData.users()) storage.saveUser(user);
+            for (Listing listing : SeedData.listings()) storage.saveListing(listing);
         }
 
-        users.addAll(storage.loadUsers());
-        listings.addAll(storage.loadListings());
-        purchases.addAll(storage.loadPurchases());
-
-        System.out.printf("Loaded %d users, %d listings, %d purchases from MySQL%n",
-                users.size(), listings.size(), purchases.size());
+        users = storage.loadUsers();
+        listings = storage.loadListings();
+        purchases = storage.loadPurchases();
+        System.out.println("Loaded " + users.size() + " users, " + listings.size() + " listings, "
+                + purchases.size() + " purchases from MySQL");
     }
 
-    // ---- State ----
-
-    public Map<String, Object> getState() {
+    /** Everything React needs when the page opens. */
+    public synchronized Map<String, Object> getState() {
         Map<String, Object> state = new LinkedHashMap<>();
-        synchronized (users) { state.put("users", new ArrayList<>(users)); }
-        synchronized (listings) { state.put("listings", new ArrayList<>(listings)); }
-        synchronized (purchases) { state.put("purchaseHistory", new ArrayList<>(purchases)); }
+        state.put("users", new ArrayList<>(users));
+        state.put("listings", new ArrayList<>(listings));
+        state.put("purchaseHistory", new ArrayList<>(purchases));
         return state;
     }
 
-    // ---- Auth & Users ----
+    // ---- Users ----
 
-    public User login(Map<String, Object> body) throws ApiException {
-        String email = text(body, "email").trim();
+    public synchronized User login(Map<String, Object> body) throws ApiException {
+        String email = text(body, "email");
         String password = text(body, "password");
-        synchronized (users) {
-            for (User u : users) {
-                if (u.getEmail().equalsIgnoreCase(email) && u.checkPassword(password)) {
-                    if (u.isBlocked()) {
-                        throw new ApiException(403, "This account has been suspended by an administrator.");
-                    }
-                    return u;
-                }
+        for (User user : users) {
+            if (user.getEmail().equalsIgnoreCase(email) && user.checkPassword(password)) {
+                checkNotBlocked(user);
+                return user;
             }
         }
         throw new ApiException(401, "Invalid email or password.");
     }
 
-    public synchronized User register(Map<String, Object> body) throws ApiException {
-        String email = text(body, "email").trim().toLowerCase();
+    public synchronized User register(Map<String, Object> body) throws ApiException, SQLException {
+        String name = text(body, "name");
+        String email = text(body, "email").toLowerCase();
         String password = text(body, "password");
         if (email.isEmpty() || password.isEmpty()) {
             throw new ApiException(400, "Email and password are required.");
         }
-        for (User u : users) {
-            if (u.getEmail().equalsIgnoreCase(email)) {
+        for (User user : users) {
+            if (user.getEmail().equalsIgnoreCase(email)) {
                 throw new ApiException(409, "An account with this email already exists.");
             }
         }
-        String name = text(body, "name").trim();
         if (name.isEmpty()) {
-            int at = email.indexOf('@');
-            name = at > 0 ? email.substring(0, at) : email;
+            name = email.split("@")[0];
         }
-        String id = nextId("u-", ++userCounter);
-        User user = new User(id, name, email, password, text(body, "phone"),
+
+        User user = new User(newId("u-"), name, email, password, text(body, "phone"),
                 text(body, "department"), text(body, "year"), "buyer", text(body, "bio"), "user", false);
+        storage.saveUser(user);
         users.add(user);
-        saveUserQuietly(user);
         return user;
     }
 
-    public User updateUser(String id, Map<String, Object> patch) throws ApiException {
+    public synchronized User updateUser(String id, Map<String, Object> body) throws ApiException, SQLException {
         User user = findUser(id);
-        if (patch.containsKey("mode")) {
-            String mode = text(patch, "mode").trim().toLowerCase();
+        if (body.containsKey("mode")) {
+            String mode = text(body, "mode");
             if (!mode.equals("buyer") && !mode.equals("seller")) {
                 throw new ApiException(400, "mode must be 'buyer' or 'seller'.");
             }
             user.setMode(mode);
         }
-        if (patch.containsKey("name") && !text(patch, "name").isBlank()) {
-            user.setName(text(patch, "name").trim());
-        }
-        if (patch.containsKey("phone")) user.setPhone(text(patch, "phone"));
-        if (patch.containsKey("department")) user.setDepartment(text(patch, "department"));
-        if (patch.containsKey("year")) user.setYear(text(patch, "year"));
-        if (patch.containsKey("bio")) user.setBio(text(patch, "bio"));
-        saveUserQuietly(user);
+        if (!text(body, "name").isEmpty()) user.setName(text(body, "name"));
+        if (body.containsKey("phone")) user.setPhone(text(body, "phone"));
+        if (body.containsKey("department")) user.setDepartment(text(body, "department"));
+        if (body.containsKey("year")) user.setYear(text(body, "year"));
+        if (body.containsKey("bio")) user.setBio(text(body, "bio"));
+        storage.saveUser(user);
         return user;
     }
 
-    public User toggleBlock(String id) throws ApiException {
+    public synchronized User toggleBlock(String id) throws ApiException, SQLException {
         User user = findUser(id);
         user.toggleBlocked();
-        saveUserQuietly(user);
+        storage.saveUser(user);
         return user;
     }
 
     // ---- Listings ----
 
-    public List<Listing> getListings(String category, String search, String sort) {
-        String cat = category == null ? "" : category.trim();
-        String term = search == null ? "" : search.trim().toLowerCase();
-
+    public synchronized List<Listing> getListings(String category, String search, String sort) {
         List<Listing> result = new ArrayList<>();
-        synchronized (listings) {
-            for (Listing l : listings) {
-                boolean catOk = cat.isEmpty() || cat.equalsIgnoreCase("all")
-                        || cat.equalsIgnoreCase(l.getCategory());
-                boolean searchOk = term.isEmpty()
-                        || lower(l.getTitle()).contains(term)
-                        || lower(l.getDescription()).contains(term);
-                if (catOk && searchOk) {
-                    result.add(l);
-                }
+        for (Listing listing : listings) {
+            boolean categoryOk = category.isEmpty() || category.equalsIgnoreCase("all")
+                    || category.equalsIgnoreCase(listing.getCategory());
+            String words = (listing.getTitle() + " " + listing.getDescription()).toLowerCase();
+            if (categoryOk && words.contains(search.toLowerCase())) {
+                result.add(listing);
             }
         }
 
-        String s = sort == null ? "" : sort.trim().toLowerCase();
-        if (s.equals("price_asc")) {
+        if (sort.equals("price_asc")) {
             result.sort(Comparator.comparingDouble(Listing::getPrice));
-        } else if (s.equals("price_desc")) {
+        } else if (sort.equals("price_desc")) {
             result.sort(Comparator.comparingDouble(Listing::getPrice).reversed());
-        } else if (s.equals("newest")) {
-            Collections.sort(result);
+        } else if (sort.equals("newest")) {
+            Collections.sort(result); // uses compareTo() in Listing
         }
         return result;
     }
 
-    public synchronized Listing createListing(Map<String, Object> body) throws ApiException {
-        User owner = findUserOrNull(text(body, "ownerId").trim());
-        if (owner == null) {
-            throw new ApiException(400, "ownerId does not match any user.");
-        }
-        if (owner.isBlocked()) {
-            throw new ApiException(403, "Blocked users cannot create listings.");
-        }
-        String title = text(body, "title").trim();
-        if (title.isEmpty()) {
-            throw new ApiException(400, "Title is required.");
-        }
-        if (body.get("price") == null) {
-            throw new ApiException(400, "Price is required.");
-        }
-        double price = checkPrice(number(body, "price"));
+    public synchronized Listing createListing(Map<String, Object> body) throws ApiException, SQLException {
+        User owner = findUser(text(body, "ownerId"));
+        checkNotBlocked(owner);
 
-        String id = text(body, "id").trim();
-        if (id.isEmpty() || findListingOrNull(id) != null) {
-            id = nextId("l-", ++listingCounter);
-        }
-        String status = body.get("status") == null ? "Available" : normalizeStatus(text(body, "status"));
-        String createdAt = text(body, "createdAt").isBlank() ? BaseEntity.nowIso() : text(body, "createdAt");
-
-        Listing listing = new Listing(id, owner.getId(), title, text(body, "category"), price,
-                text(body, "condition"), text(body, "description"), text(body, "location"),
-                status, createdAt, text(body, "imageUrl"));
-        applyImages(listing, body);
-        if (body.get("buyerRequests") != null) {
-            listing.setBuyerRequests(parseRequests(body.get("buyerRequests"), price));
-        }
-        listings.add(0, listing);
-        saveListingQuietly(listing);
+        Listing listing = new Listing(newId("l-"), owner.getId(), title(body), text(body, "category"),
+                price(body, "price"), text(body, "condition"), text(body, "description"),
+                text(body, "location"), "Available", BaseEntity.nowIso(), text(body, "imageUrl"));
+        listing.setImages(images(body));
+        storage.saveListing(listing);
+        listings.add(0, listing); // newest first
         return listing;
     }
 
-    public Listing updateListing(String id, Map<String, Object> patch) throws ApiException {
+    public synchronized Listing updateListing(String id, Map<String, Object> body) throws ApiException, SQLException {
         Listing listing = findListing(id);
-        synchronized (listing) {
-            if (patch.containsKey("title")) {
-                String title = text(patch, "title").trim();
-                if (title.isEmpty()) throw new ApiException(400, "Title is required.");
-                listing.setTitle(title);
-            }
-            if (patch.containsKey("price")) listing.setPrice(checkPrice(number(patch, "price")));
-            if (patch.containsKey("status")) listing.setStatus(normalizeStatus(text(patch, "status")));
-            if (patch.containsKey("category")) listing.setCategory(text(patch, "category"));
-            if (patch.containsKey("condition")) listing.setCondition(text(patch, "condition"));
-            if (patch.containsKey("description")) listing.setDescription(text(patch, "description"));
-            if (patch.containsKey("location")) listing.setLocation(text(patch, "location"));
-            if (patch.containsKey("createdAt")) listing.setCreatedAt(text(patch, "createdAt"));
-            if (patch.containsKey("imageUrl") || patch.containsKey("images")) {
-                if (patch.containsKey("imageUrl")) listing.setImageUrl(text(patch, "imageUrl"));
-                applyImages(listing, patch);
-            }
-            if (patch.get("buyerRequests") != null) {
-                listing.setBuyerRequests(parseRequests(patch.get("buyerRequests"), listing.getPrice()));
-            }
+        if (body.containsKey("title")) listing.setTitle(title(body));
+        if (body.containsKey("price")) listing.setPrice(price(body, "price"));
+        if (body.containsKey("category")) listing.setCategory(text(body, "category"));
+        if (body.containsKey("condition")) listing.setCondition(text(body, "condition"));
+        if (body.containsKey("description")) listing.setDescription(text(body, "description"));
+        if (body.containsKey("location")) listing.setLocation(text(body, "location"));
+        if (body.containsKey("imageUrl")) {
+            listing.setImageUrl(text(body, "imageUrl"));
+            listing.setImages(images(body));
         }
-        saveListingQuietly(listing);
+        storage.saveListing(listing);
         return listing;
     }
 
-    public void deleteListing(String id) throws ApiException {
+    public synchronized void deleteListing(String id) throws ApiException, SQLException {
         Listing listing = findListing(id);
+        storage.deleteListing(id);
         listings.remove(listing);
-        try {
-            storage.deleteListing(id);
-        } catch (SQLException e) {
-            System.out.println("WARNING: could not delete listing " + id + ": " + e.getMessage());
-        }
     }
 
-    public Listing addRequest(String listingId, Map<String, Object> body) throws ApiException {
+    /** A buyer sends an offer. The listing changes from Available to Pending. */
+    public synchronized Listing addRequest(String listingId, Map<String, Object> body) throws ApiException, SQLException {
         Listing listing = findListing(listingId);
-        String buyerId = text(body, "buyerId").trim();
-        User buyer = findUserOrNull(buyerId);
-        if (buyer == null) throw new ApiException(400, "buyerId does not match any user.");
-        if (buyer.isBlocked()) throw new ApiException(403, "This account has been suspended by an administrator.");
+        User buyer = findUser(text(body, "buyerId"));
+        checkNotBlocked(buyer);
+        checkNotSold(listing);
 
-        double offer = body.get("offerPrice") == null ? listing.getPrice() : checkPrice(number(body, "offerPrice"));
-        BuyerRequest request = parseRequest(body, offer);
-
-        synchronized (listing) {
-            if ("Sold".equals(listing.getStatus())) {
-                throw new ApiException(409, "This item has already been sold.");
-            }
-            listing.addRequestFirst(request);
-            if ("Available".equals(listing.getStatus())) {
-                listing.setStatus("Pending");
-            }
-        }
-        saveListingQuietly(listing);
+        BuyerRequest request = new BuyerRequest(newId("r-"), buyer.getId(), text(body, "message"),
+                price(body, "offerPrice"), "Pending", BaseEntity.nowIso());
+        List<BuyerRequest> requests = new ArrayList<>(listing.getBuyerRequests());
+        requests.add(0, request); // newest first
+        listing.setBuyerRequests(requests);
+        listing.setStatus("Pending");
+        storage.saveListing(listing);
         return listing;
     }
 
     // ---- Purchases ----
 
-    public Purchase purchase(String listingId, Map<String, Object> body) throws ApiException {
+    /**
+     * Sells a listing. Because of synchronized, if two buyers come at the same time the second one
+     * waits, then sees "Sold" and gets a 409 error. So one item can never be sold twice.
+     */
+    public synchronized Purchase purchase(String listingId, Map<String, Object> body) throws ApiException, SQLException {
         Listing listing = findListing(listingId);
-        String buyerId = text(body, "buyerId").trim();
-        User buyer = findUserOrNull(buyerId);
-        if (buyer != null && buyer.isBlocked()) {
-            throw new ApiException(403, "This account has been suspended by an administrator.");
+        String buyerId = text(body, "buyerId"); // "unknown" if nobody sent a request
+        checkNotSold(listing);
+        for (User user : users) {
+            if (user.getId().equals(buyerId)) checkNotBlocked(user);
         }
 
-        Purchase purchase;
-        // Lock this single listing so two simultaneous buyers cannot both buy it
-        synchronized (listing) {
-            if ("Sold".equals(listing.getStatus())) {
-                throw new ApiException(409, "This item has already been sold.");
-            }
-            if (buyerId.isEmpty()) {
-                List<BuyerRequest> requests = listing.getBuyerRequests();
-                buyerId = requests.isEmpty() ? "unknown" : requests.get(0).getBuyerId();
-            }
-            listing.setStatus("Sold");
-            String pid = nextId("p-", ++purchaseCounter);
-            purchase = new Purchase(pid, listing.getId(), listing.getTitle(), listing.getPrice(),
-                    listing.getOwnerId(), buyerId, BaseEntity.nowIso(), listing.getImageUrl());
-            purchases.add(0, purchase);
-            ordersProcessed++;
-        }
-
-        try {
-            storage.savePurchase(purchase, listing.getId());
-        } catch (SQLException e) {
-            System.out.println("WARNING: could not save purchase " + purchase.getId() + ": " + e.getMessage());
-        }
+        Purchase purchase = new Purchase(newId("p-"), listing.getId(), listing.getTitle(), listing.getPrice(),
+                listing.getOwnerId(), buyerId, BaseEntity.nowIso(), listing.getImageUrl());
+        storage.savePurchase(purchase);
+        listing.setStatus("Sold");
+        purchases.add(0, purchase);
         return purchase;
     }
 
-    public List<Purchase> getPurchases() {
-        synchronized (purchases) {
-            return new ArrayList<>(purchases);
-        }
+    public synchronized List<Purchase> getPurchases() {
+        return new ArrayList<>(purchases);
     }
 
-    // ---- Stats (used by MarketplaceMonitorThread) ----
+    /** Numbers for the admin page. MarketplaceMonitorThread calls this every 3 seconds. */
+    public synchronized Map<String, Object> computeStats() {
+        int available = 0;
+        int pending = 0;
+        int sold = 0;
+        Map<String, Integer> byCategory = new TreeMap<>(); // TreeMap keeps the categories in A-Z order
+        for (Listing listing : listings) {
+            if (listing.getStatus().equals("Available")) available++;
+            else if (listing.getStatus().equals("Pending")) pending++;
+            else sold++;
 
-    public Map<String, Object> computeStats() {
-        int available = 0, pending = 0, sold = 0;
-        Map<String, Integer> byCategory = new TreeMap<>();
-        List<Listing> snapshot;
-        synchronized (listings) { snapshot = new ArrayList<>(listings); }
-
-        for (Listing l : snapshot) {
-            String status = l.getStatus();
-            if ("Available".equals(status)) available++;
-            else if ("Pending".equals(status)) pending++;
-            else if ("Sold".equals(status)) sold++;
-
-            String cat = (l.getCategory() == null || l.getCategory().isBlank()) ? "Other" : l.getCategory();
-            byCategory.put(cat, byCategory.getOrDefault(cat, 0) + 1);
+            String category = listing.getCategory();
+            byCategory.put(category, byCategory.getOrDefault(category, 0) + 1);
         }
 
         double revenue = 0;
-        synchronized (purchases) {
-            for (Purchase p : purchases) revenue += p.getPrice();
+        for (Purchase purchase : purchases) {
+            revenue += purchase.getPrice();
         }
 
         Map<String, Object> stats = new LinkedHashMap<>();
-        stats.put("totalListings", snapshot.size());
+        stats.put("totalListings", listings.size());
         stats.put("available", available);
         stats.put("pending", pending);
         stats.put("sold", sold);
         stats.put("totalUsers", users.size());
-        stats.put("ordersProcessed", ordersProcessed);
+        stats.put("ordersProcessed", purchases.size());
         stats.put("revenue", revenue);
         stats.put("byCategory", byCategory);
         stats.put("lastUpdated", BaseEntity.nowIso());
         return stats;
     }
 
-    // ---- Helpers ----
+    // ---- Small helper methods ----
 
     private User findUser(String id) throws ApiException {
-        User u = findUserOrNull(id);
-        if (u == null) throw new ApiException(404, "User not found: " + id);
-        return u;
-    }
-
-    private User findUserOrNull(String id) {
-        synchronized (users) {
-            for (User u : users) {
-                if (u.getId().equals(id)) return u;
-            }
+        for (User user : users) {
+            if (user.getId().equals(id)) return user;
         }
-        return null;
+        throw new ApiException(404, "User not found: " + id);
     }
 
     private Listing findListing(String id) throws ApiException {
-        Listing l = findListingOrNull(id);
-        if (l == null) throw new ApiException(404, "Listing not found: " + id);
-        return l;
-    }
-
-    private Listing findListingOrNull(String id) {
-        synchronized (listings) {
-            for (Listing l : listings) {
-                if (l.getId().equals(id)) return l;
-            }
+        for (Listing listing : listings) {
+            if (listing.getId().equals(id)) return listing;
         }
-        return null;
+        throw new ApiException(404, "Listing not found: " + id);
     }
 
-    private String nextId(String prefix, int start) {
-        int n = start;
-        String id = prefix + n;
-        while (findUserOrNull(id) != null || findListingOrNull(id) != null || findPurchaseOrNull(id) != null) {
-            id = prefix + (++n);
+    private void checkNotBlocked(User user) throws ApiException {
+        if (user.isBlocked()) {
+            throw new ApiException(403, "This account has been suspended by an administrator.");
         }
-        return id;
     }
 
-    private Purchase findPurchaseOrNull(String id) {
-        synchronized (purchases) {
-            for (Purchase p : purchases) {
-                if (p.getId().equals(id)) return p;
-            }
+    private void checkNotSold(Listing listing) throws ApiException {
+        if (listing.getStatus().equals("Sold")) {
+            throw new ApiException(409, "This item has already been sold.");
         }
-        return null;
     }
 
-    private void saveUserQuietly(User user) {
+    /** A random id that never repeats, like u-3f2a... */
+    private String newId(String prefix) {
+        return prefix + UUID.randomUUID();
+    }
+
+    /** Reads one value from the request as text. A missing value becomes "". */
+    private String text(Map<String, Object> body, String key) {
+        Object value = body.get(key);
+        return value == null ? "" : value.toString().trim();
+    }
+
+    private String title(Map<String, Object> body) throws ApiException {
+        String title = text(body, "title");
+        if (title.isEmpty()) {
+            throw new ApiException(400, "Title is required.");
+        }
+        return title;
+    }
+
+    private double price(Map<String, Object> body, String key) throws ApiException {
         try {
-            storage.saveUser(user);
-        } catch (SQLException e) {
-            System.out.println("WARNING: could not save user " + user.getId() + ": " + e.getMessage());
+            double price = Double.parseDouble(text(body, key));
+            if (price >= 0) return price;
+        } catch (NumberFormatException e) {
+            // not a number: the error below is sent
         }
+        throw new ApiException(400, "Price must be a number, 0 or more.");
     }
 
-    private void saveListingQuietly(Listing listing) {
-        try {
-            storage.saveListing(listing);
-        } catch (SQLException e) {
-            System.out.println("WARNING: could not save listing " + listing.getId() + ": " + e.getMessage());
-        }
-    }
-
-    private static String normalizeStatus(String status) throws ApiException {
-        for (String allowed : new String[] {"Available", "Pending", "Sold"}) {
-            if (allowed.equalsIgnoreCase(status.trim())) return allowed;
-        }
-        throw new ApiException(400, "status must be Available, Pending or Sold.");
-    }
-
-    private static double checkPrice(double price) throws ApiException {
-        if (Double.isNaN(price) || price < 0) {
-            throw new ApiException(400, "Price must be a number >= 0.");
-        }
-        return price;
-    }
-
-    private static void applyImages(Listing listing, Map<String, Object> body) {
+    /** The photos of a listing. Each one is a link or base64 text. */
+    private List<String> images(Map<String, Object> body) {
         List<String> images = new ArrayList<>();
         if (body.get("images") instanceof List<?>) {
-            for (Object o : (List<?>) body.get("images")) {
-                if (o != null && !o.toString().isBlank()) images.add(o.toString());
+            for (Object image : (List<?>) body.get("images")) {
+                images.add(String.valueOf(image));
             }
         }
-        String imageUrl = listing.getImageUrl() == null ? "" : listing.getImageUrl();
-        if (images.isEmpty() && !imageUrl.isBlank()) images.add(imageUrl);
-        if (imageUrl.isBlank() && !images.isEmpty()) listing.setImageUrl(images.get(0));
-        listing.setImages(images);
-    }
-
-    private List<BuyerRequest> parseRequests(Object raw, double defaultOffer) throws ApiException {
-        List<BuyerRequest> list = new ArrayList<>();
-        if (raw instanceof List<?>) {
-            for (Object item : (List<?>) raw) {
-                if (item instanceof Map<?, ?>) {
-                    @SuppressWarnings("unchecked")
-                    Map<String, Object> map = (Map<String, Object>) item;
-                    double offer = map.get("offerPrice") == null ? defaultOffer : number(map, "offerPrice");
-                    list.add(parseRequest(map, offer));
-                }
-            }
+        if (images.isEmpty()) {
+            images.add(text(body, "imageUrl"));
         }
-        return list;
-    }
-
-    private BuyerRequest parseRequest(Map<String, Object> map, double offer) {
-        String id = text(map, "id").trim();
-        if (id.isEmpty()) id = "r-" + System.currentTimeMillis() + "-" + (++requestCounter);
-        String status = text(map, "status").isBlank() ? "Pending" : text(map, "status");
-        String createdAt = text(map, "createdAt").isBlank() ? BaseEntity.nowIso() : text(map, "createdAt");
-        return new BuyerRequest(id, text(map, "buyerId").trim(), text(map, "message"), offer, status, createdAt);
-    }
-
-    private static String text(Map<String, Object> map, String key) {
-        Object value = map.get(key);
-        return value == null ? "" : value.toString();
-    }
-
-    private static String lower(String s) {
-        return s == null ? "" : s.toLowerCase();
-    }
-
-    private static double number(Map<String, Object> map, String key) throws ApiException {
-        Object value = map.get(key);
-        if (value instanceof Number) return ((Number) value).doubleValue();
-        try {
-            return Double.parseDouble(String.valueOf(value).trim());
-        } catch (NumberFormatException e) {
-            throw new ApiException(400, "'" + key + "' must be a number.");
-        }
+        return images;
     }
 }

@@ -4,7 +4,7 @@ CAMPUS MARKETPLACE — DEEP LINE-BY-LINE DATABASE CODE EXPLANATION
 Files covered in full (every single line):
   1. backend/db.properties                                      (Lines 1–4)
   2. backend/schema.sql                                         (Lines 1–77)
-  3. backend/src/com/campusmarketplace/storage/MySqlStorage.java (Lines 1–260)
+  3. backend/src/com/campusmarketplace/storage/MySqlStorage.java (Lines 1–209)
 
 ================================================================================
 HOW THE DATABASE LAYER WORKS END-TO-END
@@ -309,443 +309,49 @@ user permissions, and all 5 tables.
 
 
 ================================================================================
-FILE 3: backend/src/com/campusmarketplace/storage/MySqlStorage.java (Lines 1–260)
+FILE 3: backend/src/com/campusmarketplace/storage/MySqlStorage.java (Lines 1-209)
 ================================================================================
-
-[Line 1] package com.campusmarketplace.storage;
-  - Declares that this class belongs to the storage package.
-
-[Line 2] (blank)
-[Lines 3–6]
-  import com.campusmarketplace.model.BuyerRequest;
-  import com.campusmarketplace.model.Listing;
-  import com.campusmarketplace.model.Purchase;
-  import com.campusmarketplace.model.User;
-  - Imports our 4 entity model classes so JDBC rows can be converted into Java
-    objects and Java objects converted back into SQL column values.
-
-[Line 7] (blank)
-[Lines 8–9]
-  import java.io.FileReader;
-  import java.io.IOException;
-  - Used in the constructor to read db.properties from disk.
-
-[Lines 10–15]
-  import java.sql.Connection;        // Represents an open TCP session to MySQL
-  import java.sql.DriverManager;     // Locates MySQL driver and opens Connections
-  import java.sql.PreparedStatement; // Parameterized SQL query (prevents SQL injection)
-  import java.sql.ResultSet;         // Cursor over rows returned by SELECT
-  import java.sql.SQLException;      // Checked exception thrown by any JDBC error
-  import java.sql.Statement;         // Simple non-parameterized SQL query runner
-
-[Lines 16–20]
-  import java.util.ArrayList;        // Dynamic list holding loaded rows
-  import java.util.HashMap;          // Fast O(1) lookup map by listing ID
-  import java.util.List;             // List interface
-  import java.util.Map;              // Map interface
-  import java.util.Properties;       // Key=value parser for .properties files
-
-[Line 21] (blank)
-[Lines 22–27] Javadoc explaining JDBC, PreparedStatements (no SQL injection),
-  transactions (commit/rollback), and synchronized methods.
-
-[Line 28] public class MySqlStorage {
-  - Opens class definition.
-
-[Line 29] (blank)
-[Lines 30–32]
-  private final String url;
-  private final String user;
-  private final String password;
-  - Immutable connection fields initialized once in constructor.
-
-[Line 33] (blank)
-[Line 34] /** Reads db.url, db.user and db.password from a properties file. */
-[Line 35] public MySqlStorage(String propertiesFile) throws IOException {
-  - Constructor takes file path ("db.properties" relative to working dir
-    backend/). Declares throws IOException if file is missing/unreadable.
-
-[Line 36]     Properties props = new Properties();
-  - Creates an empty Properties map.
-
-[Line 37]     try (FileReader reader = new FileReader(propertiesFile)) {
-  - Try-with-resources opens FileReader on propertiesFile and guarantees
-    reader.close() is called automatically even if an exception occurs.
-
-[Line 38]         props.load(reader);
-  - Parses key=value lines from db.properties into props.
-
-[Line 39]     }
-  - Automatically closes reader here.
-
-[Line 40]     url = props.getProperty("db.url");
-[Line 41]     user = props.getProperty("db.user");
-[Line 42]     password = props.getProperty("db.password");
-  - Extracts the 3 values into instance fields.
-
-[Line 43] }
-
-[Line 44] (blank)
-[Line 45] private Connection connect() throws SQLException {
-[Line 46]     return DriverManager.getConnection(url, user, password);
-  - Opens a fresh MySQL connection using the JDBC driver found in classpath
-    (mysql-connector-j-26.10.0.jar auto-registers via Java SPI).
-
-[Line 47] }
-
-[Line 48] (blank)
-[Line 49] /** True when the users table has no rows yet (first run). */
-[Line 50] public synchronized boolean isEmpty() throws SQLException {
-  - Synchronized so only one thread runs DB operations on this storage object at
-    a time.
-
-[Line 51]     try (Connection con = connect();
-[Line 52]          Statement st = con.createStatement();
-[Line 53]          ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM users")) {
-  - Try-with-resources opens Connection, Statement, and ResultSet in order; when
-    the block exits, Java closes them in reverse order (rs -> st -> con).
-  - Runs SQL COUNT(*) which always returns 1 row with 1 integer column.
-
-[Line 54]         rs.next();
-  - Moves the ResultSet cursor from "before first row" onto row 1.
-
-[Line 55]         return rs.getInt(1) == 0;
-  - Reads column 1 (JDBC columns are 1-indexed, not 0-indexed!). Returns true
-    if user count is 0.
-
-[Line 56]     }
-[Line 57] }
-
-[Line 58] (blank)
-[Line 59] // ------------------------------------------------------------------ load
-[Line 60] (blank)
-
-[Line 61] public synchronized List<User> loadUsers() throws SQLException {
-[Line 62]     List<User> list = new ArrayList<>();
-  - Prepares empty result list.
-
-[Line 63]     try (Connection con = connect();
-[Line 64]          Statement st = con.createStatement();
-[Line 65]          ResultSet rs = st.executeQuery("SELECT * FROM users")) {
-  - Executes SELECT * FROM users.
-
-[Line 66]         while (rs.next()) {
-  - Advances cursor row by row until rs.next() returns false (no more rows).
-
-[Lines 67–70]
-  list.add(new User(rs.getString("id"), rs.getString("name"), rs.getString("email"),
-          rs.getString("password"), rs.getString("phone"), rs.getString("department"),
-          rs.getString("year"), rs.getString("mode"), rs.getString("bio"),
-          rs.getString("role"), rs.getBoolean("is_blocked")));
-  - Reads each named SQL column from the current row, constructs a User object,
-    and appends it to list. Note: column names use snake_case ("is_blocked")
-    while Java fields use camelCase ("blocked").
-
-[Line 71]         }
-[Line 72]     }
-[Line 73]     return list;
-  - Returns all loaded users.
-
-[Line 74] }
-
-[Line 75] (blank)
-[Line 76] /** Loads listings, then attaches their images and buyer requests. */
-[Line 77] public synchronized List<Listing> loadListings() throws SQLException {
-[Line 78]     List<Listing> list = new ArrayList<>();
-  - Preserves listing order (newest first from SQL ORDER BY).
-
-[Line 79]     Map<String, Listing> byId = new HashMap<>();
-  - Maps listing id -> Listing object so child rows (images, requests) can find
-    their parent Listing in O(1) time without nested loops.
-
-[Line 80]     Map<String, List<String>> images = new HashMap<>();
-  - Temporarily accumulates each listing's ordered list of image URLs.
-
-[Line 81] (blank)
-[Line 82]     try (Connection con = connect(); Statement st = con.createStatement()) {
-  - Opens ONE Connection + Statement and reuses it across 3 sequential SELECTs.
-
-[Line 83]         try (ResultSet rs = st.executeQuery("SELECT * FROM listings ORDER BY created_at DESC")) {
-  - Query 1: loads all listings sorted newest-first by created_at string
-    (ISO-8601 UTC strings sort chronologically in alphabetical order!).
-
-[Line 84]             while (rs.next()) {
-[Lines 85–88]
-  Listing l = new Listing(rs.getString("id"), rs.getString("owner_id"), rs.getString("title"),
-          rs.getString("category"), rs.getDouble("price"), rs.getString("item_condition"),
-          rs.getString("description"), rs.getString("location"), rs.getString("status"),
-          rs.getString("created_at"), rs.getString("image_url"));
-  - Constructs each Listing from SQL columns (reading price as double, condition
-    from item_condition, etc.).
-
-[Line 89]                 list.add(l);
-  - Appends to ordered output list.
-
-[Line 90]                 byId.put(l.getId(), l);
-  - Registers in byId map for child-row attachment below.
-
-[Line 91]             }
-[Line 92]         }
-  - Closes first ResultSet.
-
-[Lines 93–94]
-  try (ResultSet rs = st.executeQuery(
-          "SELECT listing_id, url FROM listing_images ORDER BY listing_id, position")) {
-  - Query 2: loads all gallery images sorted by listing_id and position (0,1,2).
-
-[Line 95]             while (rs.next()) {
-[Lines 96–100]
-  String listingId = rs.getString("listing_id");
-  if (!images.containsKey(listingId)) {
-      images.put(listingId, new ArrayList<>());
-  }
-  images.get(listingId).add(rs.getString("url"));
-  - Simple if-check: if the images map doesn't yet contain a list for this
-    listingId, creates an empty ArrayList and puts it in the map, then appends
-    the image url in position order.
-
-[Line 101]             }
-[Line 102]         }
-  - Closes second ResultSet.
-
-[Line 103]        try (ResultSet rs = st.executeQuery("SELECT * FROM buyer_requests ORDER BY listing_id, position")) {
-  - Query 3: loads all buyer offers ordered by position (0 = newest).
-
-[Line 104]            while (rs.next()) {
-[Line 105]                Listing l = byId.get(rs.getString("listing_id"));
-  - Looks up the parent Listing object.
-
-[Line 106]                if (l != null) {
-[Lines 107–109]
-  l.addRequestLast(new BuyerRequest(rs.getString("id"), rs.getString("buyer_id"),
-          rs.getString("message"), rs.getDouble("offer_price"),
-          rs.getString("status"), rs.getString("created_at")));
-  - Uses addRequestLast() (NOT addRequestFirst()) because position 0 was read
-    first, position 1 second, etc. — appending preserves newest-first order!
-
-[Line 110]                }
-[Line 111]            }
-[Line 112]        }
-[Line 113]    }
-  - Closes Statement and Connection.
-
-[Lines 114–119]
-  for (Map.Entry<String, List<String>> e : images.entrySet()) {
-      Listing l = byId.get(e.getKey());
-      if (l != null) {
-          l.setImages(e.getValue());
-      }
-  }
-  - Attaches the grouped image lists to each corresponding Listing.
-
-[Line 120]    return list;
-[Line 121] }
-
-[Line 122] (blank)
-[Line 123] public synchronized List<Purchase> loadPurchases() throws SQLException {
-[Line 124]     List<Purchase> list = new ArrayList<>();
-[Lines 125–127]
-  try (Connection con = connect();
-       Statement st = con.createStatement();
-       ResultSet rs = st.executeQuery("SELECT * FROM purchases ORDER BY purchased_at DESC")) {
-  - Loads all completed purchases, newest purchase first.
-
-[Line 128]         while (rs.next()) {
-[Lines 129–131]
-  list.add(new Purchase(rs.getString("id"), rs.getString("listing_id"), rs.getString("title"),
-          rs.getDouble("price"), rs.getString("seller_id"), rs.getString("buyer_id"),
-          rs.getString("purchased_at"), rs.getString("image_url")));
-  - Builds Purchase object for each row and adds to list.
-
-[Line 132]         }
-[Line 133]     }
-[Line 134]     return list;
-[Line 135] }
-
-[Line 136] (blank)
-[Line 137] // ------------------------------------------------------------------ save
-[Line 138] (blank)
-
-[Line 139] /** Insert a new user, or update it if the id already exists. */
-[Line 140] public synchronized void saveUser(User u) throws SQLException {
-[Line 141]     // fields: id, name, email, password, phone, department, year, mode, bio, role, blocked
-[Line 142]     String[] f = u.toFields();
-  - Gets all 11 fields as Strings from User.toFields() (the ONLY place User's
-    password leaves the User class).
-
-[Lines 143–146]
-  String sql = "INSERT INTO users (id, name, email, password, phone, department, year, mode, bio, role, is_blocked) "
-          + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) AS n "
-          + "ON DUPLICATE KEY UPDATE name = n.name, phone = n.phone, department = n.department, "
-          + "year = n.year, mode = n.mode, bio = n.bio, is_blocked = n.is_blocked";
-  - MySQL 8 UPSERT syntax ("insert or update"):
-    * "?" placeholders are filled safely via PreparedStatement (prevents SQL
-      injection even if name/bio contain quotes or SQL keywords).
-    * "AS n" aliases the incoming row as "n" (modern MySQL 8 syntax replacing the
-      deprecated VALUES(col) function).
-    * If PRIMARY KEY id (or UNIQUE email) already exists, MySQL updates name,
-      phone, department, year, mode, bio, and is_blocked instead of throwing a
-      duplicate-key error.
-
-[Line 147]     try (Connection con = connect(); PreparedStatement ps = con.prepareStatement(sql)) {
-  - Compiles the parameterized SQL template in MySQL.
-
-[Lines 148–150]
-  for (int i = 0; i < 10; i++) {
-      ps.setString(i + 1, f[i]);
-  }
-  - Loops indices 0..9 -> binds JDBC parameters 1..10 (id through role) as
-    Strings.
-
-[Line 151]         ps.setBoolean(11, Boolean.parseBoolean(f[10]));
-  - Converts "true"/"false" string in f[10] to primitive boolean for column 11
-    (is_blocked).
-
-[Line 152]         ps.executeUpdate();
-  - Executes the INSERT/UPDATE query (used for writes; returns affected row count).
-
-[Line 153]     }
-[Line 154] }
-
-[Line 155] (blank)
-[Lines 156–160]
-  public synchronized void saveListing(Listing l) throws SQLException {
-  - Saves/updates a Listing AND replaces its child rows in listing_images and
-    buyer_requests inside ONE atomic database transaction.
-
-[Line 161]     // fields: id, ownerId, title, category, price, condition, description, location, status, createdAt, imageUrl
-[Line 162]     String[] f = l.toFields();
-[Line 163]     List<String> imageList = l.getImages();
-[Line 164]     List<BuyerRequest> requests = l.getBuyerRequests();
-  - Snapshots all listing fields, images list, and requests list up front.
-
-[Line 165] (blank)
-[Lines 166–170]
-  String upsert = "INSERT INTO listings (id, owner_id, title, category, price, item_condition, description, "
-          + "location, status, created_at, image_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) AS n "
-          + "ON DUPLICATE KEY UPDATE title = n.title, category = n.category, price = n.price, "
-          + "item_condition = n.item_condition, description = n.description, location = n.location, "
-          + "status = n.status, created_at = n.created_at, image_url = n.image_url";
-  - Upserts parent listing row (updates all editable fields if id exists;
-    owner_id is not changed on update).
-
-[Line 171] (blank)
-[Line 172]     try (Connection con = connect()) {
-[Line 173]         con.setAutoCommit(false);
-  - CRITICAL FOR TRANSACTIONS: By default JDBC auto-commits after every SQL
-    statement. Setting autoCommit=false starts a transaction — changes stay
-    invisible/temporary until con.commit() is called.
-
-[Line 174]         try {
-[Lines 175–181]
-  try (PreparedStatement ps = con.prepareStatement(upsert)) {
-      for (int i = 0; i < f.length; i++) {
-          ps.setString(i + 1, f[i]);
-      }
-      ps.setDouble(5, Double.parseDouble(f[4]));
-      ps.executeUpdate();
-  }
-  - Binds all 11 strings, then overwrites parameter 5 (price, index 4) using
-    setDouble so MySQL receives a proper numeric double for DECIMAL(10,2).
-  - Executes the parent listing upsert.
-
-[Line 182]             // Simplest way to keep the child rows in sync: delete them and insert the current ones.
-[Lines 183–186]
-  try (PreparedStatement del = con.prepareStatement("DELETE FROM listing_images WHERE listing_id = ?")) {
-      del.setString(1, l.getId());
-      del.executeUpdate();
-  }
-  - Deletes old image rows for this listing (handles added/removed/reordered
-    images cleanly without diffing).
-
-[Lines 187–196]
-  try (PreparedStatement ins = con.prepareStatement(
-          "INSERT INTO listing_images (listing_id, position, url) VALUES (?, ?, ?)")) {
-      for (int i = 0; i < imageList.size(); i++) {
-          ins.setString(1, l.getId());
-          ins.setInt(2, i);
-          ins.setString(3, imageList.get(i));
-          ins.addBatch();
-      }
-      ins.executeBatch();
-  }
-  - Loops over current images, queues each (listing_id, position, url) into a
-    JDBC batch with addBatch(), and sends all inserts together with executeBatch().
-
-[Lines 197–200]
-  try (PreparedStatement del = con.prepareStatement("DELETE FROM buyer_requests WHERE listing_id = ?")) {
-      del.setString(1, l.getId());
-      del.executeUpdate();
-  }
-  - Clears old buyer_requests rows for this listing.
-
-[Lines 201–218]
-  try (PreparedStatement ins = con.prepareStatement(
-          "INSERT INTO buyer_requests (id, listing_id, buyer_id, message, offer_price, status, created_at, position) "
-                  + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)")) {
-      for (int i = 0; i < requests.size(); i++) {
-          // fields: id, buyerId, message, offerPrice, status, createdAt
-          String[] r = requests.get(i).toFields();
-          ins.setString(1, r[0]);
-          ins.setString(2, l.getId());
-          ins.setString(3, r[1]);
-          ins.setString(4, r[2]);
-          ins.setDouble(5, Double.parseDouble(r[3]));
-          ins.setString(6, r[4]);
-          ins.setString(7, r[5]);
-          ins.setInt(8, i);
-          ins.addBatch();
-      }
-      ins.executeBatch();
-  }
-  - Re-inserts every BuyerRequest with its exact position i (preserving newest-
-    first order) in a single batch.
-
-[Line 219]             con.commit();
-  - All 3 tables (listings, listing_images, buyer_requests) succeeded -> commits
-    all changes atomically.
-
-[Lines 220–223]
-  } catch (SQLException e) {
-      con.rollback(); // undo everything from this method
-      throw e;
-  }
-  - If ANY step failed (for example, invalid buyer_id foreign key on a request),
-    rollback() undoes the listing upsert and deletes too, preventing partial
-    data! Then rethrows e so caller knows the save failed.
-
-[Lines 224–225]     }
-  - Closes Connection.
-
-[Line 226] (blank)
-[Line 227] /** Images and buyer requests are removed too (ON DELETE CASCADE). */
-[Lines 228–234]
-  public synchronized void deleteListing(String id) throws SQLException {
-      try (Connection con = connect();
-           PreparedStatement ps = con.prepareStatement("DELETE FROM listings WHERE id = ?")) {
-          ps.setString(1, id);
-          ps.executeUpdate();
-      }
-  }
-  - Deletes only from listings; MySQL cascades the delete to listing_images and
-    buyer_requests automatically (and leaves purchases untouched).
-
-[Line 235] (blank)
-[Line 236] /** TRANSACTION: mark the listing Sold and record the purchase together. */
-[Lines 237–259]
-  public synchronized void savePurchase(Purchase p, String listingId) throws SQLException {
-  - Line 239: String[] f = p.toFields();
-    [0=id, 1=listingId, 2=title, 3=price, 4=sellerId, 5=buyerId, 6=purchasedAt, 7=imageUrl]
-  - Lines 240–241: Opens connection and starts transaction (setAutoCommit(false)).
-  - Lines 242–245: Prepares BOTH SQL statements inside try-with-resources:
-    * upd: "UPDATE listings SET status = 'Sold' WHERE id = ?"
-    * ins: "INSERT INTO purchases (...) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
-  - Lines 246–247: Sets listingId on upd and executes update.
-  - Lines 248–252: Binds all 8 purchase strings, overwrites slot 4 (price) as
-    double, and executes insert.
-  - Line 253: con.commit() guarantees a listing is never marked Sold without a
-    purchase record (and vice versa).
-  - Lines 254–257: On any SQLException, con.rollback() reverts both operations
-    and rethrows e.
-[Line 260] }
+All the JDBC code of the project. Only this class talks to MySQL.
+
+[Lines 8-18] Imports: FileReader (reads the file), Connection, DriverManager,
+  PreparedStatement, ResultSet, SQLException and Statement (JDBC), and Properties.
+
+[Lines 28-36] Constructor:
+  - Reads db.properties with FileReader and Properties (try-with-resources).
+  - Keeps db.url, db.user and db.password in fields.
+
+[Lines 38-40] connect():
+  - DriverManager.getConnection(url, user, password) opens a connection to MySQL.
+
+[Lines 43-50] run(con, sql, values...):
+  - Runs one INSERT, UPDATE or DELETE with a PreparedStatement.
+  - The loop puts the values into the ? marks with setObject(). JDBC counts from 1.
+  - executeUpdate() is for queries that change data.
+  - "Object... values" is varargs: the method takes any number of values.
+  - The ? marks protect from SQL injection, because a value is never read as SQL.
+
+--- Read ---
+[Lines 54-56] isEmpty(): true if there are no users (first start).
+[Lines 58-71] loadUsers():
+  - executeQuery() runs the SELECT and returns a ResultSet.
+  - while (rs.next()) goes row by row. Each row becomes one User object.
+[Lines 73-89] loadListings(): the same for listings, newest first. For each listing
+  it also loads its photos and its buyer requests.
+[Lines 91-103] loadImages(): photos of one listing, from listing_images.
+[Lines 105-119] loadRequests(): offers on one listing, from buyer_requests.
+[Lines 121-133] loadPurchases(): all completed sales, newest first.
+
+--- Write ---
+[Lines 138-146] saveUser():
+  - INSERT ... ON DUPLICATE KEY UPDATE: adds a new row, or updates the row if the
+    id already exists. "n" means the new values.
+[Lines 152-185] saveListing(): changes 3 tables in one TRANSACTION.
+  - setAutoCommit(false) starts the transaction.
+  - Saves the listing, then deletes and inserts its photos and requests again.
+  - commit() saves everything. If there is an SQLException, rollback() cancels
+    everything.
+[Lines 188-192] deleteListing(): photos and requests are deleted by MySQL too,
+  because of ON DELETE CASCADE in schema.sql.
+[Lines 195-208] savePurchase(): TRANSACTION with two steps: mark the listing as
+  Sold and insert the purchase. Both happen, or none.
 ================================================================================

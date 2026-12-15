@@ -11,15 +11,12 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.sql.SQLException;
 import java.util.HashMap;
 import java.util.Map;
 
-/**
- * Handles all /api/* HTTP requests, adds CORS headers, and catches exceptions in one place.
- */
+/** Gets every HTTP request, calls the right service method and sends the answer as JSON. */
 public class Router implements HttpHandler {
-
-    private static final int MAX_BODY_BYTES = 20 * 1024 * 1024; // 20 MB for base64 images
 
     private final MarketplaceService service;
     private final MarketplaceMonitorThread monitor;
@@ -29,153 +26,124 @@ public class Router implements HttpHandler {
         this.monitor = monitor;
     }
 
+    /** All errors are caught here, in one place. */
     @Override
-    public void handle(HttpExchange ex) {
-        long start = System.currentTimeMillis();
-        String method = ex.getRequestMethod().toUpperCase();
-        String path = ex.getRequestURI().getPath();
-        int status = 500;
-
+    public void handle(HttpExchange ex) throws IOException {
         try {
-            ex.getResponseHeaders().set("Access-Control-Allow-Origin", "*");
-            ex.getResponseHeaders().set("Access-Control-Allow-Methods", "GET,POST,PUT,DELETE,OPTIONS");
-            ex.getResponseHeaders().set("Access-Control-Allow-Headers", "Content-Type");
-
-            if (method.equals("OPTIONS")) {
-                status = 204;
-                ex.sendResponseHeaders(204, -1);
-                return;
-            }
-
-            status = route(method, path, ex);
-        } catch (ApiException e) {
-            status = e.getStatus();
-            sendJson(ex, status, Map.of("error", e.getMessage()));
-        } catch (NumberFormatException | ClassCastException e) {
-            status = 400;
-            sendJson(ex, status, Map.of("error", "Bad request data: " + e.getMessage()));
-        } catch (Exception e) {
-            status = 500;
+            route(ex);
+        } catch (ApiException e) { // our own errors: 400, 401, 403, 404, 409
+            send(ex, e.getStatus(), Map.of("error", e.getMessage()));
+        } catch (SQLException e) {
+            System.out.println("Database error: " + e.getMessage());
+            send(ex, 500, Map.of("error", "Could not save to the database."));
+        } catch (RuntimeException e) {
             e.printStackTrace();
-            sendJson(ex, status, Map.of("error", "Internal server error: " + e.getMessage()));
+            send(ex, 500, Map.of("error", "Internal server error"));
         } finally {
-            System.out.println(method + " " + path + " -> " + status
-                    + " (" + (System.currentTimeMillis() - start) + " ms)");
             ex.close();
         }
     }
 
-    private int route(String method, String path, HttpExchange ex) throws ApiException, IOException {
-        if (method.equals("GET") && path.equals("/api/health")) {
-            return sendJson(ex, 200, Map.of("status", "ok"));
-        }
-        if (method.equals("GET") && path.equals("/api/state")) {
-            return sendJson(ex, 200, service.getState());
-        }
-        if (method.equals("POST") && path.equals("/api/auth/login")) {
-            return sendJson(ex, 200, service.login(readBody(ex)));
-        }
-        if (method.equals("POST") && path.equals("/api/auth/register")) {
-            return sendJson(ex, 201, service.register(readBody(ex)));
-        }
-        if (method.equals("GET") && path.equals("/api/purchases")) {
-            return sendJson(ex, 200, service.getPurchases());
-        }
-        if (method.equals("GET") && path.equals("/api/stats")) {
-            return sendJson(ex, 200, monitor.getSnapshot());
+    private void route(HttpExchange ex) throws ApiException, SQLException, IOException {
+        String method = ex.getRequestMethod();
+        String path = ex.getRequestURI().getPath();
+
+        // Fixed URLs
+        switch (method + " " + path) {
+            case "GET /api/health":
+                send(ex, 200, Map.of("status", "ok"));
+                return;
+            case "GET /api/state":
+                send(ex, 200, service.getState());
+                return;
+            case "GET /api/stats":
+                send(ex, 200, monitor.getSnapshot());
+                return;
+            case "GET /api/purchases":
+                send(ex, 200, service.getPurchases());
+                return;
+            case "POST /api/auth/login":
+                send(ex, 200, service.login(readBody(ex)));
+                return;
+            case "POST /api/auth/register":
+                send(ex, 201, service.register(readBody(ex)));
+                return;
+            case "GET /api/listings":
+                Map<String, String> query = readQuery(ex);
+                send(ex, 200, service.getListings(query.getOrDefault("category", ""),
+                        query.getOrDefault("search", ""), query.getOrDefault("sort", "")));
+                return;
+            case "POST /api/listings":
+                send(ex, 201, service.createListing(readBody(ex)));
+                return;
         }
 
-        // /api/users/{id} or /api/users/{id}/toggle-block
-        if (path.startsWith("/api/users/")) {
-            String rest = path.substring("/api/users/".length());
-            if (method.equals("POST") && rest.endsWith("/toggle-block")) {
-                String id = rest.substring(0, rest.length() - "/toggle-block".length());
-                return sendJson(ex, 200, service.toggleBlock(id));
-            }
-            if (method.equals("PUT") && !rest.contains("/")) {
-                return sendJson(ex, 200, service.updateUser(rest, readBody(ex)));
-            }
-        }
+        // URLs with an id: /api/listings/l4/purchase -> ["", "api", "listings", "l4", "purchase"]
+        String[] parts = path.split("/");
+        if (parts.length == 4 || parts.length == 5) {
+            String id = parts[3];
+            String action = parts.length == 5 ? "/" + parts[4] : "";
 
-        // /api/listings and /api/listings/{id}[/requests|/purchase]
-        if (path.equals("/api/listings")) {
-            if (method.equals("GET")) {
-                Map<String, String> q = query(ex);
-                return sendJson(ex, 200, service.getListings(q.get("category"), q.get("search"), q.get("sort")));
-            }
-            if (method.equals("POST")) {
-                return sendJson(ex, 201, service.createListing(readBody(ex)));
-            }
-        }
-        if (path.startsWith("/api/listings/")) {
-            String rest = path.substring("/api/listings/".length());
-            if (method.equals("POST") && rest.endsWith("/requests")) {
-                String id = rest.substring(0, rest.length() - "/requests".length());
-                return sendJson(ex, 200, service.addRequest(id, readBody(ex)));
-            }
-            if (method.equals("POST") && rest.endsWith("/purchase")) {
-                String id = rest.substring(0, rest.length() - "/purchase".length());
-                return sendJson(ex, 200, service.purchase(id, readBody(ex)));
-            }
-            if (!rest.contains("/")) {
-                if (method.equals("PUT")) {
-                    return sendJson(ex, 200, service.updateListing(rest, readBody(ex)));
-                }
-                if (method.equals("DELETE")) {
-                    service.deleteListing(rest);
-                    return sendJson(ex, 200, Map.of("deleted", true));
-                }
+            switch (method + " " + parts[2] + action) {
+                case "PUT users":
+                    send(ex, 200, service.updateUser(id, readBody(ex)));
+                    return;
+                case "POST users/toggle-block":
+                    send(ex, 200, service.toggleBlock(id));
+                    return;
+                case "PUT listings":
+                    send(ex, 200, service.updateListing(id, readBody(ex)));
+                    return;
+                case "DELETE listings":
+                    service.deleteListing(id);
+                    send(ex, 200, Map.of("deleted", true));
+                    return;
+                case "POST listings/requests":
+                    send(ex, 200, service.addRequest(id, readBody(ex)));
+                    return;
+                case "POST listings/purchase":
+                    send(ex, 200, service.purchase(id, readBody(ex)));
+                    return;
             }
         }
-
         throw new ApiException(404, "Route not found: " + method + " " + path);
     }
 
+    /** Reads the JSON that React sent and turns it into a Map. */
     @SuppressWarnings("unchecked")
-    private static Map<String, Object> readBody(HttpExchange ex) throws ApiException, IOException {
-        byte[] bytes;
+    private Map<String, Object> readBody(HttpExchange ex) throws ApiException, IOException {
         try (InputStream in = ex.getRequestBody()) {
-            bytes = in.readNBytes(MAX_BODY_BYTES + 1);
-        }
-        if (bytes.length > MAX_BODY_BYTES) {
-            throw new ApiException(413, "Request body too large (max 20 MB).");
-        }
-        String text = new String(bytes, StandardCharsets.UTF_8).trim();
-        if (text.isEmpty()) {
-            return new HashMap<>();
-        }
-        Object parsed = Json.parse(text);
-        if (!(parsed instanceof Map<?, ?>)) {
-            throw new ApiException(400, "Request body must be a JSON object.");
-        }
-        return (Map<String, Object>) parsed;
-    }
-
-    private static Map<String, String> query(HttpExchange ex) {
-        Map<String, String> params = new HashMap<>();
-        String raw = ex.getRequestURI().getRawQuery();
-        if (raw == null) return params;
-        for (String pair : raw.split("&")) {
-            int eq = pair.indexOf('=');
-            String key = eq < 0 ? pair : pair.substring(0, eq);
-            String value = eq < 0 ? "" : pair.substring(eq + 1);
-            params.put(URLDecoder.decode(key, StandardCharsets.UTF_8),
-                    URLDecoder.decode(value, StandardCharsets.UTF_8));
-        }
-        return params;
-    }
-
-    private static int sendJson(HttpExchange ex, int status, Object body) {
-        try {
-            byte[] bytes = Json.write(body).getBytes(StandardCharsets.UTF_8);
-            ex.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
-            ex.sendResponseHeaders(status, bytes.length);
-            try (OutputStream out = ex.getResponseBody()) {
-                out.write(bytes);
+            String text = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            Object body = Json.parse(text);
+            if (!(body instanceof Map)) {
+                throw new ApiException(400, "Request body must be a JSON object.");
             }
-        } catch (IOException e) {
-            System.err.println("Failed to send response: " + e.getMessage());
+            return (Map<String, Object>) body;
         }
-        return status;
+    }
+
+    /** Turns ?category=Books&sort=newest into a Map. */
+    private Map<String, String> readQuery(HttpExchange ex) {
+        Map<String, String> query = new HashMap<>();
+        String text = ex.getRequestURI().getRawQuery();
+        if (text != null) {
+            for (String pair : text.split("&")) {
+                String[] keyValue = pair.split("=", 2);
+                if (keyValue.length == 2) {
+                    query.put(keyValue[0], URLDecoder.decode(keyValue[1], StandardCharsets.UTF_8));
+                }
+            }
+        }
+        return query;
+    }
+
+    private void send(HttpExchange ex, int status, Object body) throws IOException {
+        System.out.println(ex.getRequestMethod() + " " + ex.getRequestURI().getPath() + " -> " + status);
+        byte[] bytes = Json.write(body).getBytes(StandardCharsets.UTF_8);
+        ex.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+        ex.sendResponseHeaders(status, bytes.length);
+        try (OutputStream out = ex.getResponseBody()) {
+            out.write(bytes);
+        }
     }
 }

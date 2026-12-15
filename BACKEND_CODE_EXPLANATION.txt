@@ -5,16 +5,16 @@ Every single file in backend/ explained line-by-line (13 Java files + scripts):
   1. backend/run.bat (1–10) & backend/run.sh (1–6)
   2. Main.java (1–62)
   3. exception/ApiException.java (1–19)
-  4. model/BaseEntity.java (1–34)
-  5. model/User.java (1–78)
-  6. model/BuyerRequest.java (1–43)
+  4. model/BaseEntity.java (1–26)
+  5. model/User.java (1–72)
+  6. model/BuyerRequest.java (1–42)
   7. model/Purchase.java (1–50)
-  8. model/Listing.java (1–122)
+  8. model/Listing.java (1–96)
   9. thread/MarketplaceMonitorThread.java (1–48)
- 10. http/Json.java (1–203)
- 11. http/Router.java (1–181)
+ 10. http/Json.java (1–157)
+ 11. http/Router.java (1–149)
  12. service/SeedData.java (1–79)
- 13. service/MarketplaceService.java (1–472)
+ 13. service/MarketplaceService.java (1–324)
 (Note: storage/MySqlStorage.java, schema.sql, and db.properties are explained
  line-by-line in DATABASE_CODE_EXPLANATION.txt.)
 
@@ -86,233 +86,136 @@ Location: backend/src/com/campusmarketplace/Main.java
 Single checked exception class replacing 6 separate exception files:
 - [Line 7] `public class ApiException extends Exception` (checked exception;
   forces methods to declare `throws ApiException` and propagate errors up to Router).
-- [Line 9] `private final int status;` (HTTP status code: 400, 401, 403, 404, 409, 413).
+- [Line 9] `private final int status;` (HTTP status code: 400, 401, 403, 404, 409).
 - [Lines 11–14] `public ApiException(int status, String message)` stores `status`
   and passes `message` to `super(message)`.
 - [Lines 16–18] `getStatus()` returns the HTTP status code for Router.
 
 
 ================================================================================
-4. model/BaseEntity.java (Lines 1–34)
+4. model/BaseEntity.java (Lines 1-26)
 ================================================================================
-Abstract parent class for `User`, `Listing`, `BuyerRequest`, and `Purchase`:
-- [Line 10] `private final String id;` (immutable primary key ID).
-- [Lines 12–14] `protected BaseEntity(String id)` sets `this.id = id`.
-- [Lines 16–18] `public String getId()`.
-- [Line 20] `public abstract Map<String, Object> toMap();` (JSON map conversion).
-- [Line 22] `public abstract String[] toFields();` (MySQL column values array).
-- [Lines 25–27] `public static String nowIso()` returns `Instant.now().toString()`,
-  producing ISO-8601 UTC timestamps matching JavaScript's `new Date().toISOString()`.
-- [Lines 29–32] `toString()` returns e.g. `"Listing[id=l1]"`.
+Abstract parent class of User, Listing, BuyerRequest and Purchase:
+- [Line 9] `private final String id;` every object has an id that never changes.
+- [Lines 11-13] Constructor sets the id. Child classes call it with `super(id)`.
+- [Lines 15-17] `getId()`.
+- [Line 20] `abstract toMap()`: every child must write its own version. The map is
+  turned into JSON for React.
+- [Lines 23-25] `static nowIso()`: the current time as text.
 
 
 ================================================================================
-5. model/User.java (Lines 1–78)
+5. model/User.java (Lines 1-72)
 ================================================================================
-Extends `BaseEntity`; represents a student or admin user:
-- [Lines 11–20] Fields: immutable (`email`, `password`, `role`) and mutable
-  (`name`, `phone`, `department`, `year`, `mode`, `bio`, `blocked`).
-- [Lines 22–35] Constructor passes `id` to `super(id)` and assigns all fields.
-- [Lines 38–40] `checkPassword(attempt)` checks `password.equals(attempt)` inside
-  the class (there is no `getPassword()` method).
-- [Lines 43–47] `toFields()` (synchronized) returns `String[11]` for `MySqlStorage`.
-- [Lines 49–60] Synchronized getters/setters (`isBlocked`, `setName`, `setPhone`,
-  `setDepartment`, `setYear`, `setMode`, `setBio`, `toggleBlocked`).
-- [Lines 62–77] `toMap()` (synchronized) builds a `LinkedHashMap` of public user
-  fields (`id`, `name`, `email`, `phone`, `department`, `year`, `mode`, `bio`,
-  `role`, `isBlocked`) — omitting `password`.
+A student or an admin. `extends BaseEntity`:
+- [Lines 9-18] Private fields. `email`, `password` and `role` are final.
+- [Lines 20-33] Constructor: `super(id)`, then `this.name = name` and so on.
+- [Lines 36-38] `checkPassword(attempt)`: there is no `getPassword()`.
+- [Lines 40-49] Getters, setters and `toggleBlocked()`.
+- [Lines 52-54] `toRow()`: values for the `users` table, in column order.
+- [Lines 58-71] `toMap()`: data for JSON, without the password.
 
 
 ================================================================================
-6. model/BuyerRequest.java (Lines 1–43)
+6. model/BuyerRequest.java (Lines 1-42)
 ================================================================================
-Extends `BaseEntity`; immutable offer/message sent by a buyer:
-- [Lines 9–13] Final fields: `buyerId`, `message`, `offerPrice`, `status`, `createdAt`.
-- [Lines 15–23] Constructor passes `id` to `super(id)` and sets all fields.
-- [Line 25] `getBuyerId()`.
-- [Lines 27–30] `toFields()` returns `String[6]` for `buyer_requests` table.
-- [Lines 32–42] `toMap()` returns `LinkedHashMap` matching frontend JSON.
+An offer a buyer sends on a listing. All fields are final. It has a constructor
+[15-23], getters [25-29] and `toMap()` [32-41].
 
 
 ================================================================================
-7. model/Purchase.java (Lines 1–50)
+7. model/Purchase.java (Lines 1-50)
 ================================================================================
-Extends `BaseEntity`; immutable receipt of a completed sale:
-- [Lines 9–15] Final fields: `listingId`, `title`, `price`, `sellerId`, `buyerId`,
-  `purchasedAt`, `imageUrl`.
-- [Lines 17–27] Constructor initializes all fields via `super(id)`.
-- [Line 29] `getPrice()` (used when computing total revenue).
-- [Lines 31–35] `toFields()` returns `String[8]` for `purchases` table.
-- [Lines 37–49] `toMap()` returns `LinkedHashMap` matching frontend JSON.
+The record of a completed sale. All fields are final. It has a constructor
+[17-27], `getListingId()` and `getPrice()` [29-30], `toRow()` for the `purchases`
+table [33-35] and `toMap()` [38-49].
 
 
 ================================================================================
-8. model/Listing.java (Lines 1–122)
+8. model/Listing.java (Lines 1-96)
 ================================================================================
-Extends `BaseEntity` and implements `Comparable<Listing>`:
-- [Lines 16–27] Fields: `ownerId` (final), `title`, `category`, `price`, `condition`,
-  `description`, `location`, `volatile String status`, `createdAt`, `imageUrl`,
-  `images` list, and `buyerRequests` list.
-- [Lines 29–43] Constructor initializes fields via `super(id)`.
-- [Lines 46–67] Synchronized getters & setters; `getImages()`, `getBuyerRequests()`,
-  `setImages()`, and `setBuyerRequests()` defensively copy lists.
-- [Lines 70–77] `addRequestFirst(r)` inserts newest requests at index 0;
-  `addRequestLast(r)` appends pre-ordered DB rows during startup load.
-- [Lines 80–84] `toFields()` returns `String[11]` for `listings` table.
-- [Lines 87–98] `compareTo(Listing other)` sorts newest `createdAt` first;
-  `parseTime(text)` catches `DateTimeParseException | NullPointerException` and
-  falls back to `Instant.EPOCH`.
-- [Lines 100–121] `toMap()` (synchronized) serializes fields, `images` list,
-  and nested `buyerRequests` maps.
+An item for sale. `extends BaseEntity implements Comparable<Listing>`:
+- [Lines 11-22] Private fields, with a list of images and a list of buyer requests.
+- [Lines 24-38] Constructor.
+- [Lines 40-59] Getters and setters.
+- [Lines 63-65] `compareTo()`: compares `createdAt` so the newest comes first.
+  `Collections.sort()` uses it.
+- [Lines 68-71] `toRow()`: values for the `listings` table.
+- [Lines 74-95] `toMap()`: data for JSON, with images and requests.
 
 
 ================================================================================
-9. thread/MarketplaceMonitorThread.java (Lines 1–48)
+9. thread/MarketplaceMonitorThread.java (Lines 1-48)
 ================================================================================
-Extends `Thread`; daemon thread refreshing marketplace stats every 3 seconds:
-- [Line 17] `private volatile Map<String, Object> snapshot;` (cross-thread visibility).
-- [Lines 19–25] Constructor names thread `"MarketplaceMonitor"`, computes initial
-  snapshot, and marks `setDaemon(true)` so it won't block JVM shutdown.
-- [Lines 27–40] `run()` loops `while (!isInterrupted())`, updates `snapshot =
-  service.computeStats()`, sleeps `intervalMillis`, and exits cleanly if
-  `InterruptedException` is thrown.
-- [Lines 43–47] `getSnapshot()` returns a copy of `snapshot` plus live
-  `"monitorThread"` info (name, state, daemon flag).
+`extends Thread`. A daemon thread that refreshes the admin stats every 3 seconds:
+- [Line 17] `volatile snapshot`: other threads always see the newest stats.
+- [Lines 19-25] Constructor: names the thread and calls `setDaemon(true)` [24].
+- [Lines 28-40] `run()`: loop, `computeStats()`, `Thread.sleep()` [33]. When
+  `interrupt()` is called, it catches `InterruptedException` and stops.
+- [Lines 43-47] `getSnapshot()`: copy of the stats plus the thread's state.
 
 
 ================================================================================
-10. http/Json.java (Lines 1–203)
+10. http/Json.java (Lines 1-157)
 ================================================================================
-Zero-dependency JSON parser and writer using plain `if/else` and `StringBuilder`:
-
---- Parser (Lines 23–138) ---
-- [Lines 23–32] `Json.parse(String text)` parses one value and checks that no
-  trailing characters remain (else throws `ApiException(400, ...)`).
-- [Lines 34–46] `readValue()` dispatches on `{`, `[`, `"`, digits/`-`,
-  `"true"`, `"false"`, `"null"`.
-- [Lines 48–72] `readObject()` builds a `LinkedHashMap` reading `"key": value`
-  pairs recursively until `}`.
-- [Lines 74–91] `readArray()` builds an `ArrayList` reading values until `]`.
-- [Lines 93–113] `readString()` reads quoted text using `StringBuilder` and
-  unescapes `\n`, `\r`, `\t`, `\b`, `\f`, `\"`, `\\`.
-- [Lines 115–128] `readNumber()` scans number characters and parses with
-  `Double.parseDouble()`.
-- [Lines 130–134] `skipSpaces()` advances past whitespace.
-
---- Writer (Lines 136–202) ---
-- [Lines 136–140] `Json.write(Object value)` builds JSON text with `StringBuilder`.
-- [Lines 142–180] `writeValue()` handles `null`, `String`, `Boolean`, `Number`
-  (writing whole numbers like `2400.0` as `2400`), `BaseEntity` (via `.toMap()`),
-  `Map`, `Collection`, and fallback `.toString()`.
-- [Lines 182–202] `writeString()` wraps strings in quotes and escapes special chars.
+Our own JSON reader and writer, no library:
+- [Lines 23-29] `parse()`: JSON text to Java. Wrong JSON gives `ApiException(400)`.
+- [Lines 31-41] `readValue()`: looks at the first character and picks a method.
+- [Lines 43-55] `readObject()`: `{...}` to a LinkedHashMap.
+- [Lines 57-66] `readArray()`: `[...]` to an ArrayList.
+- [Lines 68-83] `readString()`: builds the text with StringBuilder.
+- [Lines 85-91] `readNumber()`: uses `Double.parseDouble()`.
+- [Lines 93-109] Helpers: `skipSpaces()`, `nextIs(c)`, `expect(c)`.
+- [Lines 113-147] `write()` and `writeValue()`: Java to JSON text. For our objects
+  it calls `toMap()` (polymorphism: the child class version runs).
+- [Lines 149-156] `writeString()`: adds quotes and escapes special characters.
+`readObject()` and `readArray()` call `readValue()` again. This is recursion.
 
 
 ================================================================================
-11. http/Router.java (Lines 1–181)
+11. http/Router.java (Lines 1-149)
 ================================================================================
-Implements `com.sun.net.httpserver.HttpHandler`:
-- [Line 20] `MAX_BODY_BYTES = 20 * 1024 * 1024` (20 MB limit for base64 photos).
-- [Lines 29–60] `handle(HttpExchange ex)`:
-  - Adds CORS headers (`Access-Control-Allow-Origin: *`, methods, `Content-Type`).
-  - Answers `OPTIONS` preflight with `204`.
-  - Calls `route(method, path, ex)`.
-  - Central `try / catch / finally`: catches `ApiException` (uses `e.getStatus()`),
-    `NumberFormatException | ClassCastException` (400), and unexpected `Exception`
-    (500), sending `{"error": "..."}` JSON; `finally` logs request + duration
-    and closes `ex`.
-- [Lines 62–126] `route(method, path, ex)` uses straightforward `if` checks:
-  - `GET /api/health` -> `{"status":"ok"}`
-  - `GET /api/state` -> `service.getState()`
-  - `POST /api/auth/login` -> `service.login(body)`
-  - `POST /api/auth/register` -> `service.register(body)` (201)
-  - `GET /api/purchases` -> `service.getPurchases()`
-  - `GET /api/stats` -> `monitor.getSnapshot()`
-  - `POST /api/users/{id}/toggle-block` -> `service.toggleBlock(id)`
-  - `PUT /api/users/{id}` -> `service.updateUser(id, body)`
-  - `GET /api/listings` -> `service.getListings(category, search, sort)`
-  - `POST /api/listings` -> `service.createListing(body)` (201)
-  - `POST /api/listings/{id}/requests` -> `service.addRequest(id, body)`
-  - `POST /api/listings/{id}/purchase` -> `service.purchase(id, body)`
-  - `PUT /api/listings/{id}` -> `service.updateListing(id, body)`
-  - `DELETE /api/listings/{id}` -> `service.deleteListing(id)` (`{"deleted":true}`)
-  - Any other route throws `new ApiException(404, "Route not found: ...")`.
-- [Lines 128–145] `readBody(ex)` reads up to 20 MB + 1 byte via try-with-resources,
-  throws 413 if oversized, parses JSON object with `Json.parse()`.
-- [Lines 147–159] `query(ex)` URL-decodes `?category=...&search=...&sort=...`.
-- [Lines 161–179] `sendJson(ex, status, body)` writes UTF-8 JSON bytes and
-  closes the response stream.
+`implements HttpHandler`. Every request comes here first:
+- [Lines 31-45] `handle()`: calls `route()` in a try block. All errors are caught
+  here: `ApiException` [34] sends its own status, `SQLException` [36] and
+  `RuntimeException` [39] send 500. `finally` [42] closes the request.
+- [Lines 47-110] `route()`: the first `switch` has the fixed URLs, like
+  `GET /api/state`. The second one has URLs with an id, after
+  `path.split("/")`, like `POST /api/listings/l4/purchase`.
+- [Lines 114-123] `readBody()`: JSON from React to a Map (try-with-resources).
+- [Lines 126-138] `readQuery()`: `?category=Books&sort=newest` to a Map.
+- [Lines 140-148] `send()`: prints one log line and sends JSON back.
 
 
 ================================================================================
-12. service/SeedData.java (Lines 1–79)
+12. service/SeedData.java (Lines 1-79)
 ================================================================================
-Static helper class providing the 6 demo users (`u1`..`u5` + `u-admin`, all with
-password `"password123"`) and 5 demo listings (`l1`..`l5`, with `l1` having
-initial buyer request `r1` from `u2`), matching `frontend/src/data/seedState.js`.
+Demo data for an empty database: 6 users (password `password123`) and 5 listings.
 
 
 ================================================================================
-13. service/MarketplaceService.java (Lines 1–472)
+13. service/MarketplaceService.java (Lines 1-324)
 ================================================================================
-Core business logic & MySQL write-through cache:
-
-[Lines 22–33] State fields:
-  - Three thread-safe lists: `Collections.synchronizedList(new ArrayList<>())`
-    for `users`, `listings`, and `purchases`.
-  - Plain `int` counters (`userCounter`, `listingCounter`, `requestCounter`,
-    `purchaseCounter`, `ordersProcessed`).
-  - `MySqlStorage storage`.
-
-[Lines 35–50] Constructor:
-  - Checks `storage.isEmpty()`; if true, inserts `SeedData` users & listings.
-  - Loads all users, listings, and purchases from MySQL into the three lists.
-
-[Lines 54–60] `getState()` returns `{users, listings, purchaseHistory}` using
-  synchronized snapshot copies of each list.
-
-[Lines 64–120] Auth & Users:
-  - `login()` checks email (case-insensitive) + `checkPassword()`; throws 403 if
-    blocked or 401 if invalid.
-  - `register()` (synchronized) validates non-empty email/password (400), checks
-    for duplicate email (409), defaults blank name to email prefix, allocates
-    `"u-N"` ID via `nextId()`, saves to list and MySQL.
-  - `updateUser()` updates `mode` (`"buyer"`/`"seller"`), `name`, `phone`,
-    `department`, `year`, `bio` (ignoring `id`/`role`/`password`/`isBlocked`).
-  - `toggleBlock()` flips `blocked` and persists to MySQL.
-
-[Lines 124–244] Listings & Requests:
-  - `getListings()` filters by `category` and `search` in a `for` loop, then
-    sorts by `price_asc`, `price_desc`, or `newest` (`Collections.sort`).
-  - `createListing()` (synchronized) checks owner exists (400) & isn't blocked
-    (403), validates title & price >= 0, assigns ID, syncs images, inserts at
-    index 0, saves to MySQL.
-  - `updateListing()` updates patched fields inside `synchronized (listing)`,
-    then saves to MySQL outside the lock.
-  - `deleteListing()` removes from list and deletes from MySQL (cascading
-    images and requests).
-  - `addRequest()` checks buyer exists & isn't blocked, then inside
-    `synchronized (listing)` rejects if `"Sold"` (409), prepends request, and
-    promotes `"Available"` -> `"Pending"`.
-
-[Lines 248–288] Purchases & Thread-Safety:
-  - `purchase(listingId, body)`:
-    * Verifies listing exists (404) and known buyer isn't blocked (403).
-    * Enters `synchronized (listing)` so if two buyers click Buy at the exact
-      same millisecond, only the first sees non-`"Sold"`; the second sees
-      `"Sold"` and gets `409 Conflict`!
-    * Marks listing `"Sold"`, generates `"p-N"` `Purchase`, prepends to
-      `purchases`, increments `ordersProcessed`, releases lock, and calls
-      `storage.savePurchase(purchase, listing.getId())`.
-  - `getPurchases()` returns a synchronized copy of `purchases`.
-
-[Lines 292–324] `computeStats()` (called by `MarketplaceMonitorThread`):
-  - Counts `available`, `pending`, `sold`, category totals (`TreeMap`), and
-    total `revenue`; returns snapshot map.
-
-[Lines 328–471] Helpers:
-  - `findUser`, `findUserOrNull`, `findListing`, `findListingOrNull`,
-    `findPurchaseOrNull`, `nextId` (avoids colliding with existing IDs),
-    `saveUserQuietly`, `saveListingQuietly`, `normalizeStatus`, `checkPrice`,
-    `applyImages`, `parseRequests`, `parseRequest` (assigns `"r-<timestamp>-<n>"`
-    when client omits `id`), `text`, `lower`, `number`.
+All the rules. Public methods are `synchronized`, so only one thread uses the
+lists at a time.
+- [Lines 28-31] Fields: `storage` and three lists (users, listings, purchases).
+- [Lines 33-47] Constructor: adds demo data if the database is empty, then loads
+  everything from MySQL into the lists.
+- [Line 50] `getState()`: everything React needs when the page opens.
+- [Line 60] `login()`: 401 for a wrong login, 403 for a blocked user.
+- [Line 72] `register()`: 400 for empty fields, 409 if the email is taken.
+- [Line 95] `updateUser()`, [Line 113] `toggleBlock()`.
+- [Line 122] `getListings()`: filters with a for loop, then sorts. Price uses a
+  Comparator (`Listing::getPrice`), newest uses `compareTo()` from Listing.
+- [Line 143] `createListing()`, [Line 156] `updateListing()`,
+  [Line 172] `deleteListing()`.
+- [Line 179] `addRequest()`: saves a buyer's offer and sets the status to Pending.
+- [Line 201] `purchase()`: if two buyers come together, the second one waits,
+  then sees "Sold" and gets a 409 error.
+- [Line 217] `getPurchases()`.
+- [Line 222] `computeStats()`: counts for the admin page, with a TreeMap.
+- [Lines 256-323] Helpers: `findUser`, `findListing` (404 if missing),
+  `checkNotBlocked` (403), `checkNotSold` (409), `newId` (UUID), `text`, `title`,
+  `price` (400 if wrong) and `images`.
+If saving to MySQL fails, the method throws SQLException and React shows an error.
 ================================================================================

@@ -4,137 +4,111 @@ import com.campusmarketplace.exception.ApiException;
 import com.campusmarketplace.model.BaseEntity;
 
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Simple JSON parser and writer using only standard JDK classes.
- */
-public final class Json {
+/** Converts JSON text to Java objects (parse) and Java objects to JSON text (write). */
+public class Json {
 
     private final String text;
-    private int pos;
+    private int pos = 0; // the character we are reading now
 
     private Json(String text) {
         this.text = text;
     }
 
+    // ---- JSON text -> Java object ----
+
     public static Object parse(String text) throws ApiException {
-        Json parser = new Json(text);
-        parser.skipSpaces();
-        Object value = parser.readValue();
-        parser.skipSpaces();
-        if (parser.pos != text.length()) {
-            throw new ApiException(400, "Invalid JSON near position " + parser.pos);
+        try {
+            return new Json(text).readValue();
+        } catch (RuntimeException e) { // text ended too early, or a wrong character
+            throw new ApiException(400, "Invalid JSON");
         }
-        return value;
     }
 
-    private Object readValue() throws ApiException {
-        if (pos >= text.length()) {
-            throw new ApiException(400, "Unexpected end of JSON");
-        }
+    private Object readValue() {
+        skipSpaces();
         char c = text.charAt(pos);
         if (c == '{') return readObject();
         if (c == '[') return readArray();
         if (c == '"') return readString();
-        if (c == '-' || Character.isDigit(c)) return readNumber();
         if (text.startsWith("true", pos)) { pos += 4; return true; }
         if (text.startsWith("false", pos)) { pos += 5; return false; }
         if (text.startsWith("null", pos)) { pos += 4; return null; }
-        throw new ApiException(400, "Invalid JSON character '" + c + "' at position " + pos);
+        return readNumber();
     }
 
-    private Map<String, Object> readObject() throws ApiException {
+    private Map<String, Object> readObject() {
         Map<String, Object> map = new LinkedHashMap<>();
-        pos++; // skip '{'
-        skipSpaces();
-        if (pos < text.length() && text.charAt(pos) == '}') {
-            pos++;
-            return map;
-        }
-        while (pos < text.length()) {
+        expect('{');
+        while (!nextIs('}')) {
+            if (!map.isEmpty()) expect(',');
             skipSpaces();
-            if (pos >= text.length() || text.charAt(pos) != '"') {
-                throw new ApiException(400, "Expected JSON key at position " + pos);
-            }
             String key = readString();
-            skipSpaces();
-            if (pos >= text.length() || text.charAt(pos++) != ':') {
-                throw new ApiException(400, "Expected ':' at position " + pos);
-            }
-            skipSpaces();
+            expect(':');
             map.put(key, readValue());
-            skipSpaces();
-            if (pos >= text.length()) break;
-            char c = text.charAt(pos++);
-            if (c == '}') return map;
-            if (c != ',') throw new ApiException(400, "Expected ',' or '}' at position " + pos);
         }
-        throw new ApiException(400, "Unclosed JSON object");
+        expect('}');
+        return map;
     }
 
-    private List<Object> readArray() throws ApiException {
+    private List<Object> readArray() {
         List<Object> list = new ArrayList<>();
-        pos++; // skip '['
-        skipSpaces();
-        if (pos < text.length() && text.charAt(pos) == ']') {
-            pos++;
-            return list;
-        }
-        while (pos < text.length()) {
-            skipSpaces();
+        expect('[');
+        while (!nextIs(']')) {
+            if (!list.isEmpty()) expect(',');
             list.add(readValue());
-            skipSpaces();
-            if (pos >= text.length()) break;
-            char c = text.charAt(pos++);
-            if (c == ']') return list;
-            if (c != ',') throw new ApiException(400, "Expected ',' or ']' at position " + pos);
         }
-        throw new ApiException(400, "Unclosed JSON array");
+        expect(']');
+        return list;
     }
 
-    private String readString() throws ApiException {
-        pos++; // skip opening '"'
+    private String readString() {
+        expect('"');
         StringBuilder sb = new StringBuilder();
-        while (pos < text.length()) {
+        while (text.charAt(pos) != '"') {
             char c = text.charAt(pos++);
-            if (c == '"') return sb.toString();
-            if (c == '\\' && pos < text.length()) {
-                char esc = text.charAt(pos++);
-                if (esc == 'n') sb.append('\n');
-                else if (esc == 'r') sb.append('\r');
-                else if (esc == 't') sb.append('\t');
-                else if (esc == 'b') sb.append('\b');
-                else if (esc == 'f') sb.append('\f');
-                else sb.append(esc);
-            } else {
-                sb.append(c);
+            if (c == '\\') { // \n, \t, \" and so on
+                c = text.charAt(pos++);
+                if (c == 'n') c = '\n';
+                else if (c == 'r') c = '\r';
+                else if (c == 't') c = '\t';
             }
+            sb.append(c);
         }
-        throw new ApiException(400, "Unterminated JSON string");
+        pos++; // closing quote
+        return sb.toString();
     }
 
-    private Double readNumber() throws ApiException {
+    private Double readNumber() {
         int start = pos;
-        while (pos < text.length() && "+-0123456789.eE".indexOf(text.charAt(pos)) >= 0) {
+        while (pos < text.length() && "+-.eE0123456789".indexOf(text.charAt(pos)) >= 0) {
             pos++;
         }
-        String num = text.substring(start, pos);
-        try {
-            return Double.parseDouble(num);
-        } catch (NumberFormatException e) {
-            throw new ApiException(400, "Invalid number '" + num + "'");
-        }
+        return Double.parseDouble(text.substring(start, pos));
     }
 
     private void skipSpaces() {
-        while (pos < text.length() && Character.isWhitespace(text.charAt(pos))) {
+        while (Character.isWhitespace(text.charAt(pos))) {
             pos++;
         }
     }
+
+    private boolean nextIs(char c) {
+        skipSpaces();
+        return text.charAt(pos) == c;
+    }
+
+    private void expect(char c) {
+        if (!nextIs(c)) {
+            throw new IllegalArgumentException("Expected " + c);
+        }
+        pos++;
+    }
+
+    // ---- Java object -> JSON text ----
 
     public static String write(Object value) {
         StringBuilder sb = new StringBuilder();
@@ -143,41 +117,28 @@ public final class Json {
     }
 
     private static void writeValue(Object value, StringBuilder sb) {
-        if (value == null) {
-            sb.append("null");
-        } else if (value instanceof String) {
-            writeString((String) value, sb);
-        } else if (value instanceof Boolean) {
+        if (value == null || value instanceof Number || value instanceof Boolean) {
             sb.append(value);
-        } else if (value instanceof Number) {
-            double d = ((Number) value).doubleValue();
-            if (d == Math.rint(d)) {
-                sb.append((long) d);
-            } else {
-                sb.append(d);
-            }
         } else if (value instanceof BaseEntity) {
-            writeValue(((BaseEntity) value).toMap(), sb);
+            writeValue(((BaseEntity) value).toMap(), sb); // polymorphism: the child's toMap() runs
         } else if (value instanceof Map<?, ?>) {
-            Map<?, ?> map = (Map<?, ?>) value;
+            String comma = "";
             sb.append('{');
-            boolean first = true;
-            for (Map.Entry<?, ?> e : map.entrySet()) {
-                if (!first) sb.append(',');
-                first = false;
-                writeString(String.valueOf(e.getKey()), sb);
+            for (Map.Entry<?, ?> entry : ((Map<?, ?>) value).entrySet()) {
+                sb.append(comma);
+                writeString(entry.getKey().toString(), sb);
                 sb.append(':');
-                writeValue(e.getValue(), sb);
+                writeValue(entry.getValue(), sb);
+                comma = ",";
             }
             sb.append('}');
-        } else if (value instanceof Collection<?>) {
-            Collection<?> list = (Collection<?>) value;
+        } else if (value instanceof List<?>) {
+            String comma = "";
             sb.append('[');
-            boolean first = true;
-            for (Object item : list) {
-                if (!first) sb.append(',');
-                first = false;
+            for (Object item : (List<?>) value) {
+                sb.append(comma);
                 writeValue(item, sb);
+                comma = ",";
             }
             sb.append(']');
         } else {
@@ -186,18 +147,11 @@ public final class Json {
     }
 
     private static void writeString(String s, StringBuilder sb) {
-        sb.append('"');
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (c == '"') sb.append("\\\"");
-            else if (c == '\\') sb.append("\\\\");
-            else if (c == '\n') sb.append("\\n");
-            else if (c == '\r') sb.append("\\r");
-            else if (c == '\t') sb.append("\\t");
-            else if (c == '\b') sb.append("\\b");
-            else if (c == '\f') sb.append("\\f");
-            else sb.append(c);
-        }
-        sb.append('"');
+        String escaped = s.replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r")
+                .replace("\t", "\\t");
+        sb.append('"').append(escaped).append('"');
     }
 }

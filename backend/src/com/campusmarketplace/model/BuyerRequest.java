@@ -3,7 +3,7 @@ package com.campusmarketplace.model;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** An offer/message sent by a buyer on a listing. */
+/** An offer that a buyer sends on a listing. */
 public class BuyerRequest extends BaseEntity {
 
     private final String buyerId;
@@ -23,11 +23,10 @@ public class BuyerRequest extends BaseEntity {
     }
 
     public String getBuyerId() { return buyerId; }
-
-    @Override
-    public String[] toFields() {
-        return new String[] {getId(), buyerId, message, String.valueOf(offerPrice), status, createdAt};
-    }
+    public String getMessage() { return message; }
+    public double getOfferPrice() { return offerPrice; }
+    public String getStatus() { return status; }
+    public String getCreatedAt() { return createdAt; }
 
     @Override
     public Map<String, Object> toMap() {

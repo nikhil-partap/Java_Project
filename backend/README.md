@@ -28,7 +28,7 @@ or on Mac/Linux/Git Bash:
 
 Both compile `src/` into `out/` and start the server on port 8080. You can pass a different port,
 e.g. `run.bat 9090`. Check it at http://localhost:8080/api/health. Ctrl+C stops it (the shutdown
-hook closes the thread pools properly).
+hook closes the thread pool properly).
 
 Without the scripts:
 
@@ -41,24 +41,22 @@ java -cp "out;lib/mysql-connector-j-26.10.0.jar" com.campusmarketplace.Main
 
 ```
 src/com/campusmarketplace/
-  Main.java      starts the server, thread pools, monitor thread, shutdown hook
+  Main.java      starts the server, thread pool, monitor thread, shutdown hook
   model/         BaseEntity (abstract), User, Listing, BuyerRequest, Purchase
-  exception/     ApiException and NotFound(404), Validation(400), Conflict(409), Unauthorized(401), Forbidden(403)
-  repository/    Repository<T> interface, InMemoryRepository<T>
+  exception/     ApiException (message + HTTP status: 400, 401, 403, 404, 409)
   service/       MarketplaceService (all the rules), SeedData
   storage/       MySqlStorage (JDBC: saving/loading MySQL tables)
-  thread/        OrderProcessor (Callable), MarketplaceMonitorThread (daemon thread)
-  http/          Router (routes, CORS, error handling), Json
+  thread/        MarketplaceMonitorThread (daemon thread)
+  http/          Router (routes, error handling), Json
 ```
 
-A request goes HttpServer (thread pool) -> Router -> MarketplaceService -> Repository.
+A request goes HttpServer (thread pool) -> Router -> MarketplaceService -> MySqlStorage -> MySQL.
 If anything throws on the way, the exception comes back up to `Router.handle()` and gets turned into
 a JSON error, so we only handle errors in one place.
 
 ## API
 
 Bodies are JSON. Errors look like `{"error": "message"}`. The password is never sent back in a user object.
-CORS is open (`*`) and `OPTIONS` returns 204.
 
 | Method | Path | Body | Returns | Errors |
 |---|---|---|---|---|
@@ -69,43 +67,40 @@ CORS is open (`*`) and `OPTIONS` returns 204.
 | PUT | `/api/users/{id}` | any of `name, phone, department, year, bio, mode` | user | 400 bad mode, 404 |
 | POST | `/api/users/{id}/toggle-block` | | user | 404 |
 | GET | `/api/listings?category=&search=&sort=` | | listings | sort is `price_asc`, `price_desc` or `newest` |
-| POST | `/api/listings` | listing (`ownerId`, `title`, `price` needed) | listing (201) | 400, 403 if owner is blocked |
-| PUT | `/api/listings/{id}` | changed fields (can't change `id`/`ownerId`) | listing | 400, 404 |
+| POST | `/api/listings` | listing (`ownerId`, `title`, `price` needed) | listing (201) | 400, 403 if owner is blocked, 404 unknown owner |
+| PUT | `/api/listings/{id}` | changed fields (not `id`, `ownerId`, `status`) | listing | 400, 404 |
 | DELETE | `/api/listings/{id}` | | `{"deleted":true}` | 404 |
-| POST | `/api/listings/{id}/requests` | `{id?, buyerId, message, offerPrice, status?, createdAt?}` | listing | 400, 403, 404, 409 if sold |
+| POST | `/api/listings/{id}/requests` | `{buyerId, message, offerPrice}` | listing | 400, 403, 404, 409 if sold |
 | POST | `/api/listings/{id}/purchase` | `{buyerId}` (can be `"unknown"`) | purchase | 404, 409 already sold |
 | GET | `/api/purchases` | | purchases | |
 | GET | `/api/stats` | | counts, revenue, `byCategory`, `monitorThread` etc. | |
 
-Unknown routes give 404 and a wrong method gives 405. Bodies can be up to 20 MB because images
-come in as base64. Extra JSON fields are just ignored.
+Unknown routes give 404. Extra JSON fields are ignored, and the backend makes all ids itself.
+If MySQL can't save a change, the answer is a 500 error.
 
 ## Where the course topics are
 
 | Topic | Where |
 |---|---|
 | Classes, constructors, `this` | `model/User.java`, `model/Listing.java` |
-| `static` | `BaseEntity.nowIso()`, `SeedData`, `OrderProcessor.ORDERS_PROCESSED`, `Router.Response`, `Main.DEFAULT_PORT` |
+| `static` | `BaseEntity.nowIso()`, `SeedData`, `Main.DEFAULT_PORT` |
 | Encapsulation | private fields in `model/*`; password only checked inside `User.checkPassword()` |
-| Inheritance, abstract class | `BaseEntity` and its 4 subclasses; `ApiException` and its 5 subclasses |
-| Polymorphism | `toMap()` and `toFields()` overridden in each model; `Repository<User> users = new InMemoryRepository<>()` |
-| Interfaces, generics | `Repository<T>`, `Router implements HttpHandler`, `OrderProcessor implements Callable` |
-| Strings | `StringBuilder` in `Json.java`; `trim`, `equalsIgnoreCase`, `split`, `String.format` in the service |
-| Wrapper classes | `Double.parseDouble`, `Integer.parseInt`, `Boolean.parseBoolean`; autoboxing in `toMap()` |
-| Custom exceptions, throw/throws | `exception/*`, used all over `MarketplaceService` |
-| try/catch/finally, multi-catch | `Router.handle()`, `Listing.parseTime()` |
-| try-with-resources | `Router.readBody()`, every JDBC `Connection`/`PreparedStatement` in `MySqlStorage` |
-| JDBC | `storage/MySqlStorage.java` (DriverManager, PreparedStatement, ResultSet, transactions with commit/rollback) |
+| Inheritance, abstract class | `BaseEntity` and its 4 subclasses; `ApiException extends Exception` |
+| Polymorphism | `toMap()` overridden in each model and called in `Json.writeValue()` |
+| Interfaces | `Router implements HttpHandler`, `Listing implements Comparable<Listing>` |
+| Strings | `StringBuilder` in `Json.java`; `trim`, `equalsIgnoreCase`, `split` in the service and router |
+| Wrapper classes | `Double.parseDouble`, `Integer.parseInt`; autoboxing in `toMap()` |
+| Custom exception, throw/throws | `ApiException`, used all over `MarketplaceService` |
+| try/catch/finally | `Router.handle()`; multi-catch in `Main.java` |
+| try-with-resources | `Router.readBody()`, every JDBC connection in `MySqlStorage` |
+| JDBC | `storage/MySqlStorage.java` (DriverManager, PreparedStatement, ResultSet, commit/rollback) |
 | File handling | `MySqlStorage` reads `db.properties` with `FileReader` + `Properties` |
-| ArrayList, ConcurrentHashMap, Iterator | `repository/InMemoryRepository.java` |
-| HashSet, TreeMap, LinkedHashMap | `emails` set and `computeStats()` in the service; `toMap()` |
+| ArrayList, TreeMap, LinkedHashMap, HashMap | lists in the service, `computeStats()`, `toMap()`, `Router.readQuery()` |
 | Comparable / Comparator | `Listing.compareTo()`, sorting in `getListings()` |
-| Thread pools | `Main.java` (8 threads for requests, 4 for orders) |
-| Extending Thread, daemon, sleep, interrupt | `thread/MarketplaceMonitorThread.java` |
-| Callable and Future | `OrderProcessor`, `MarketplaceService.purchase()` |
-| `synchronized` | `completePurchase()`, `register()`, `createListing()`, `InMemoryRepository`, `FileStorage.saveAll()` |
-| AtomicInteger, volatile | id counters, `Listing.status`, monitor snapshot |
-| Shutdown hook | `Main.java` |
+| Lambda, method reference | shutdown hook in `Main.java`, `Listing::getPrice` in `getListings()` |
+| Thread pool | `Main.java` (8 threads for requests) |
+| Extending Thread, daemon, sleep, interrupt, volatile | `thread/MarketplaceMonitorThread.java` |
+| `synchronized` | public methods of `MarketplaceService`, most important in `purchase()` |
 
 ## Trying the race condition
 

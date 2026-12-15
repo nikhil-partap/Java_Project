@@ -44,8 +44,8 @@ public final class SeedData {
                 "Compact wooden study table with drawer and cable slot.", "Hostel A", "Pending",
                 "2026-08-20T09:30:00.000Z",
                 "https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=1200&q=80");
-        l1.addRequestFirst(new BuyerRequest("r1", "u2", "Can I pick this up today evening?", 2400,
-                "Pending", "2026-08-22T14:00:00.000Z"));
+        l1.setBuyerRequests(List.of(new BuyerRequest("r1", "u2", "Can I pick this up today evening?", 2400,
+                "Pending", "2026-08-22T14:00:00.000Z")));
         listings.add(l1);
 
         listings.add(listing("l2", "u2", "HP Laptop Bag", "Accessories", 850, "Like New",

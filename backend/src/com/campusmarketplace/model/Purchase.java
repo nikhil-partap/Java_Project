@@ -3,7 +3,7 @@ package com.campusmarketplace.model;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** Immutable receipt created when a listing is bought. */
+/** The record of a completed sale. */
 public class Purchase extends BaseEntity {
 
     private final String listingId;
@@ -26,12 +26,12 @@ public class Purchase extends BaseEntity {
         this.imageUrl = imageUrl;
     }
 
+    public String getListingId() { return listingId; }
     public double getPrice() { return price; }
 
-    @Override
-    public String[] toFields() {
-        return new String[] {getId(), listingId, title, String.valueOf(price), sellerId, buyerId,
-                purchasedAt, imageUrl};
+    /** Values for the purchases table, in the same order as its columns. */
+    public Object[] toRow() {
+        return new Object[] {getId(), listingId, title, price, sellerId, buyerId, purchasedAt, imageUrl};
     }
 
     @Override

@@ -1,16 +1,11 @@
 package com.campusmarketplace.model;
 
-import java.time.Instant;
-import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * An item listed for sale. Implements Comparable so listings sort newest-first,
- * and uses synchronized methods so concurrent requests read consistent fields.
- */
+/** An item for sale. Comparable gives it a default sort order: newest first. */
 public class Listing extends BaseEntity implements Comparable<Listing> {
 
     private final String ownerId;
@@ -20,8 +15,8 @@ public class Listing extends BaseEntity implements Comparable<Listing> {
     private String condition;
     private String description;
     private String location;
-    private volatile String status; // volatile: every thread always sees the latest value
-    private String createdAt;
+    private String status; // "Available", "Pending" or "Sold"
+    private final String createdAt;
     private String imageUrl;
     private List<String> images = new ArrayList<>();
     private List<BuyerRequest> buyerRequests = new ArrayList<>();
@@ -42,63 +37,46 @@ public class Listing extends BaseEntity implements Comparable<Listing> {
         this.imageUrl = imageUrl;
     }
 
-    // ---- getters ----
     public String getOwnerId() { return ownerId; }
-    public synchronized String getTitle() { return title; }
-    public synchronized String getCategory() { return category; }
-    public synchronized double getPrice() { return price; }
-    public synchronized String getDescription() { return description; }
+    public String getTitle() { return title; }
+    public String getCategory() { return category; }
+    public double getPrice() { return price; }
+    public String getDescription() { return description; }
     public String getStatus() { return status; }
-    public synchronized String getImageUrl() { return imageUrl; }
-    public synchronized List<String> getImages() { return new ArrayList<>(images); }
-    public synchronized List<BuyerRequest> getBuyerRequests() { return new ArrayList<>(buyerRequests); }
+    public String getImageUrl() { return imageUrl; }
+    public List<String> getImages() { return images; }
+    public List<BuyerRequest> getBuyerRequests() { return buyerRequests; }
 
-    // ---- setters ----
-    public synchronized void setTitle(String title) { this.title = title; }
-    public synchronized void setCategory(String category) { this.category = category; }
-    public synchronized void setPrice(double price) { this.price = price; }
-    public synchronized void setCondition(String condition) { this.condition = condition; }
-    public synchronized void setDescription(String description) { this.description = description; }
-    public synchronized void setLocation(String location) { this.location = location; }
+    public void setTitle(String title) { this.title = title; }
+    public void setCategory(String category) { this.category = category; }
+    public void setPrice(double price) { this.price = price; }
+    public void setCondition(String condition) { this.condition = condition; }
+    public void setDescription(String description) { this.description = description; }
+    public void setLocation(String location) { this.location = location; }
     public void setStatus(String status) { this.status = status; }
-    public synchronized void setCreatedAt(String createdAt) { this.createdAt = createdAt; }
-    public synchronized void setImageUrl(String imageUrl) { this.imageUrl = imageUrl; }
-    public synchronized void setImages(List<String> images) { this.images = new ArrayList<>(images); }
-    public synchronized void setBuyerRequests(List<BuyerRequest> requests) { this.buyerRequests = new ArrayList<>(requests); }
+    public void setImageUrl(String imageUrl) { this.imageUrl = imageUrl; }
+    public void setImages(List<String> images) { this.images = images; }
+    public void setBuyerRequests(List<BuyerRequest> buyerRequests) { this.buyerRequests = buyerRequests; }
 
-    /** Newest request goes first (same as JavaScript's unshift in the frontend). */
-    public synchronized void addRequestFirst(BuyerRequest request) {
-        buyerRequests.add(0, request);
-    }
-
-    /** Used when loading from the database, where requests are already in newest-first order. */
-    public synchronized void addRequestLast(BuyerRequest request) {
-        buyerRequests.add(request);
-    }
-
-    /** JDBC: the column values of the listings table (images and requests have their own tables). */
-    @Override
-    public synchronized String[] toFields() {
-        return new String[] {getId(), ownerId, title, category, String.valueOf(price), condition,
-                description, location, status, createdAt, imageUrl};
-    }
-
-    /** Natural sort order: newest createdAt first. */
+    /** Used by Collections.sort(): the newest listing comes first. */
     @Override
     public int compareTo(Listing other) {
-        return parseTime(other.createdAt).compareTo(parseTime(this.createdAt));
+        return other.createdAt.compareTo(this.createdAt);
     }
 
-    private static Instant parseTime(String text) {
-        try {
-            return Instant.parse(text);
-        } catch (DateTimeParseException | NullPointerException e) {
-            return Instant.EPOCH; // bad or missing dates sort last
-        }
+    /** Values for the listings table, in the same order as its columns. */
+    public Object[] toRow() {
+        return new Object[] {getId(), ownerId, title, category, price, condition, description,
+                location, status, createdAt, imageUrl};
     }
 
     @Override
-    public synchronized Map<String, Object> toMap() {
+    public Map<String, Object> toMap() {
+        List<Object> requests = new ArrayList<>();
+        for (BuyerRequest r : buyerRequests) {
+            requests.add(r.toMap());
+        }
+
         Map<String, Object> map = new LinkedHashMap<>();
         map.put("id", getId());
         map.put("ownerId", ownerId);
@@ -111,11 +89,7 @@ public class Listing extends BaseEntity implements Comparable<Listing> {
         map.put("status", status);
         map.put("createdAt", createdAt);
         map.put("imageUrl", imageUrl);
-        map.put("images", new ArrayList<>(images));
-        List<Map<String, Object>> requests = new ArrayList<>();
-        for (BuyerRequest r : buyerRequests) {
-            requests.add(r.toMap());
-        }
+        map.put("images", images);
         map.put("buyerRequests", requests);
         return map;
     }
