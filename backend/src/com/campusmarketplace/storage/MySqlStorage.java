@@ -25,7 +25,7 @@ public class MySqlStorage {
     private final String user;
     private final String password;
 
-    /** Reads database config from env vars (DB_URL, DB_USER, DB_PASSWORD) or db.properties. */
+    /** Reads database config from DB_* env vars, Railway MYSQL* env vars, or db.properties. */
     public MySqlStorage(String fileName) throws IOException {
         Properties props = new Properties();
         File file = new File(fileName);
@@ -34,21 +34,34 @@ public class MySqlStorage {
                 props.load(reader);
             }
         }
-        url = envOrProp("DB_URL", props, "db.url");
-        user = envOrProp("DB_USER", props, "db.user");
-        password = envOrProp("DB_PASSWORD", props, "db.password");
+        String railwayHost = env("MYSQLHOST");
+        String railwayUrl = null;
+        if (railwayHost != null) {
+            String railwayPort = env("MYSQLPORT") != null ? env("MYSQLPORT") : "3306";
+            String railwayDb = env("MYSQLDATABASE") != null ? env("MYSQLDATABASE") : "railway";
+            railwayUrl = "jdbc:mysql://" + railwayHost + ":" + railwayPort + "/" + railwayDb;
+        }
+
+        url = firstNonBlank(env("DB_URL"), railwayUrl, props.getProperty("db.url"));
+        user = firstNonBlank(env("DB_USER"), env("MYSQLUSER"), props.getProperty("db.user"));
+        password = firstNonBlank(env("DB_PASSWORD"), env("MYSQLPASSWORD"), props.getProperty("db.password"));
         if (url == null || user == null || password == null) {
-            throw new IOException("Missing database configuration. Set DB_URL, DB_USER, DB_PASSWORD or provide " + fileName);
+            throw new IOException("Missing database configuration. Set DB_URL/DB_USER/DB_PASSWORD, Railway MYSQL* vars, or provide " + fileName);
         }
     }
 
-    private static String envOrProp(String envKey, Properties props, String propKey) {
-        String env = System.getenv(envKey);
-        if (env != null && !env.isBlank()) {
-            return env.trim();
+    private static String env(String key) {
+        String value = System.getenv(key);
+        return (value != null && !value.isBlank()) ? value.trim() : null;
+    }
+
+    private static String firstNonBlank(String... values) {
+        for (String v : values) {
+            if (v != null && !v.isBlank()) {
+                return v.trim();
+            }
         }
-        String prop = props.getProperty(propKey);
-        return (prop != null && !prop.isBlank()) ? prop.trim() : null;
+        return null;
     }
 
     private Connection connect() throws SQLException {
@@ -68,7 +81,48 @@ public class MySqlStorage {
     // ---- Read (SELECT) ----
 
     public boolean isEmpty() throws SQLException {
-        return loadUsers().isEmpty();
+        try {
+            return loadUsers().isEmpty();
+        } catch (SQLException e) {
+            ensureSchema();
+            return loadUsers().isEmpty();
+        }
+    }
+
+    /** Creates tables if they do not exist yet (useful for fresh cloud MySQL instances). */
+    private void ensureSchema() throws SQLException {
+        String[] statements = {
+            "CREATE TABLE IF NOT EXISTS users ("
+                + "id VARCHAR(40) PRIMARY KEY, name VARCHAR(100) NOT NULL, email VARCHAR(150) NOT NULL UNIQUE, "
+                + "password VARCHAR(100) NOT NULL, phone VARCHAR(30), department VARCHAR(100), "
+                + "year VARCHAR(20), mode VARCHAR(10) NOT NULL DEFAULT 'buyer', bio TEXT, "
+                + "role VARCHAR(10) NOT NULL DEFAULT 'user', is_blocked BOOLEAN NOT NULL DEFAULT FALSE)",
+            "CREATE TABLE IF NOT EXISTS listings ("
+                + "id VARCHAR(40) PRIMARY KEY, owner_id VARCHAR(40) NOT NULL, title VARCHAR(150) NOT NULL, "
+                + "category VARCHAR(50), price DECIMAL(10,2) NOT NULL CHECK (price >= 0), "
+                + "item_condition VARCHAR(30), description TEXT, location VARCHAR(100), "
+                + "status VARCHAR(10) NOT NULL DEFAULT 'Available', created_at VARCHAR(30), image_url LONGTEXT, "
+                + "FOREIGN KEY (owner_id) REFERENCES users(id))",
+            "CREATE TABLE IF NOT EXISTS listing_images ("
+                + "listing_id VARCHAR(40) NOT NULL, position INT NOT NULL, url LONGTEXT NOT NULL, "
+                + "PRIMARY KEY (listing_id, position), "
+                + "FOREIGN KEY (listing_id) REFERENCES listings(id) ON DELETE CASCADE)",
+            "CREATE TABLE IF NOT EXISTS buyer_requests ("
+                + "id VARCHAR(40) PRIMARY KEY, listing_id VARCHAR(40) NOT NULL, buyer_id VARCHAR(40) NOT NULL, "
+                + "message TEXT, offer_price DECIMAL(10,2) NOT NULL, status VARCHAR(10) NOT NULL DEFAULT 'Pending', "
+                + "created_at VARCHAR(30), position INT NOT NULL, "
+                + "FOREIGN KEY (listing_id) REFERENCES listings(id) ON DELETE CASCADE, "
+                + "FOREIGN KEY (buyer_id) REFERENCES users(id))",
+            "CREATE TABLE IF NOT EXISTS purchases ("
+                + "id VARCHAR(40) PRIMARY KEY, listing_id VARCHAR(40) NOT NULL, title VARCHAR(150) NOT NULL, "
+                + "price DECIMAL(10,2) NOT NULL, seller_id VARCHAR(40) NOT NULL, buyer_id VARCHAR(40) NOT NULL, "
+                + "purchased_at VARCHAR(30) NOT NULL, image_url LONGTEXT)"
+        };
+        try (Connection con = connect(); Statement st = con.createStatement()) {
+            for (String sql : statements) {
+                st.execute(sql);
+            }
+        }
     }
 
     public List<User> loadUsers() throws SQLException {

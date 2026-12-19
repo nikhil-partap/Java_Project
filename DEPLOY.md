@@ -19,7 +19,21 @@ DB_PASSWORD=<password>
 
 ---
 
-## 2. Deploy on Render (Backend, or Full Stack via Blueprint)
+## 2. Deploy Backend + MySQL on Railway (Fastest All-in-One)
+
+1. Go to [Railway](https://railway.app/) -> **New Project** -> **Deploy from GitHub repo** -> select `nikhil-partap/Java_Project`.
+2. Open the backend service **Settings**:
+   - Set **Root Directory** to `backend` (Railway automatically uses `backend/railway.toml` and `backend/Dockerfile`).
+   - Under **Networking**, click **Generate Domain**.
+3. In the same Railway project, click **+ New** -> **Database** -> **Add MySQL**.
+4. In your backend service **Variables**, add:
+   - Reference variables from MySQL (`MYSQLHOST`, `MYSQLPORT`, `MYSQLDATABASE`, `MYSQLUSER`, `MYSQLPASSWORD` — the backend reads them automatically, and auto-creates all tables on first boot!).
+   - Optional: `CORS_ORIGIN` = your Vercel URL (defaults to `*`).
+5. Copy your Railway backend domain and set `VITE_API_URL` in Vercel, then redeploy Vercel.
+
+---
+
+## 3. Deploy on Render (Backend, or Full Stack via Blueprint)
 
 1. Push this repo to GitHub.
 2. In the [Render Dashboard](https://dashboard.render.com/), click **New +** -> **Blueprint** and select this repository.
