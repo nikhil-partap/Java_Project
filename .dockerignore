@@ -1,0 +1,8 @@
+.git
+frontend
+backend/out
+backend/data
+backend/db.properties
+*.md
+*.txt
+*.pptx
