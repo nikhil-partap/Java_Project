@@ -18,12 +18,19 @@ import java.util.Map;
 /** Gets every HTTP request, calls the right service method and sends the answer as JSON. */
 public class Router implements HttpHandler {
 
+    private static final String CORS_ORIGIN = envOrDefault("CORS_ORIGIN", "*");
+
     private final MarketplaceService service;
     private final MarketplaceMonitorThread monitor;
 
     public Router(MarketplaceService service, MarketplaceMonitorThread monitor) {
         this.service = service;
         this.monitor = monitor;
+    }
+
+    private static String envOrDefault(String key, String fallback) {
+        String value = System.getenv(key);
+        return (value != null && !value.isBlank()) ? value.trim() : fallback;
     }
 
     /** All errors are caught here, in one place. */
@@ -47,6 +54,12 @@ public class Router implements HttpHandler {
     private void route(HttpExchange ex) throws ApiException, SQLException, IOException {
         String method = ex.getRequestMethod();
         String path = ex.getRequestURI().getPath();
+
+        if ("OPTIONS".equalsIgnoreCase(method)) {
+            addCorsHeaders(ex);
+            ex.sendResponseHeaders(204, -1);
+            return;
+        }
 
         // Fixed URLs
         switch (method + " " + path) {
@@ -137,9 +150,16 @@ public class Router implements HttpHandler {
         return query;
     }
 
+    private void addCorsHeaders(HttpExchange ex) {
+        ex.getResponseHeaders().set("Access-Control-Allow-Origin", CORS_ORIGIN);
+        ex.getResponseHeaders().set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
+        ex.getResponseHeaders().set("Access-Control-Allow-Headers", "Content-Type, Authorization");
+    }
+
     private void send(HttpExchange ex, int status, Object body) throws IOException {
         System.out.println(ex.getRequestMethod() + " " + ex.getRequestURI().getPath() + " -> " + status);
         byte[] bytes = Json.write(body).getBytes(StandardCharsets.UTF_8);
+        addCorsHeaders(ex);
         ex.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
         ex.sendResponseHeaders(status, bytes.length);
         try (OutputStream out = ex.getResponseBody()) {

@@ -6,7 +6,11 @@
 //                              Callers fall back to the old localStorage logic.
 //   - err.status (e.g. 400, 401, 403, 409) -> the server answered with {"error": "..."}.
 
-const TIMEOUT_MS = 4000
+const RAW_API_URL = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '')
+const API_BASE = RAW_API_URL
+  ? (RAW_API_URL.endsWith('/api') ? RAW_API_URL : `${RAW_API_URL}/api`)
+  : '/api'
+const TIMEOUT_MS = Number(import.meta.env.VITE_API_TIMEOUT_MS) || (RAW_API_URL ? 15000 : 4000)
 
 // Tiny listener list so the UI can show "Backend: online/offline".
 const statusListeners = new Set()
@@ -30,7 +34,7 @@ async function request(path, { method = 'GET', body } = {}) {
 
   let response
   try {
-    response = await fetch(`/api${path}`, {
+    response = await fetch(`${API_BASE}${path}`, {
       method,
       headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
       body: body !== undefined ? JSON.stringify(body) : undefined,

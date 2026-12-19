@@ -5,6 +5,7 @@ import com.campusmarketplace.model.Listing;
 import com.campusmarketplace.model.Purchase;
 import com.campusmarketplace.model.User;
 
+import java.io.File;
 import java.io.FileReader;
 import java.io.IOException;
 import java.sql.Connection;
@@ -24,15 +25,30 @@ public class MySqlStorage {
     private final String user;
     private final String password;
 
-    /** Reads the database login from db.properties. */
+    /** Reads database config from env vars (DB_URL, DB_USER, DB_PASSWORD) or db.properties. */
     public MySqlStorage(String fileName) throws IOException {
         Properties props = new Properties();
-        try (FileReader reader = new FileReader(fileName)) {
-            props.load(reader);
+        File file = new File(fileName);
+        if (file.exists()) {
+            try (FileReader reader = new FileReader(file)) {
+                props.load(reader);
+            }
         }
-        url = props.getProperty("db.url");
-        user = props.getProperty("db.user");
-        password = props.getProperty("db.password");
+        url = envOrProp("DB_URL", props, "db.url");
+        user = envOrProp("DB_USER", props, "db.user");
+        password = envOrProp("DB_PASSWORD", props, "db.password");
+        if (url == null || user == null || password == null) {
+            throw new IOException("Missing database configuration. Set DB_URL, DB_USER, DB_PASSWORD or provide " + fileName);
+        }
+    }
+
+    private static String envOrProp(String envKey, Properties props, String propKey) {
+        String env = System.getenv(envKey);
+        if (env != null && !env.isBlank()) {
+            return env.trim();
+        }
+        String prop = props.getProperty(propKey);
+        return (prop != null && !prop.isBlank()) ? prop.trim() : null;
     }
 
     private Connection connect() throws SQLException {

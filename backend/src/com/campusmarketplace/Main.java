@@ -17,14 +17,7 @@ public class Main {
     private static final int DEFAULT_PORT = 8080;
 
     public static void main(String[] args) throws IOException {
-        int port = DEFAULT_PORT;
-        if (args.length > 0) {
-            try {
-                port = Integer.parseInt(args[0].trim());
-            } catch (NumberFormatException e) {
-                System.out.println("Invalid port '" + args[0] + "', using " + DEFAULT_PORT);
-            }
-        }
+        int port = resolvePort(args);
 
         // Thread pool so up to 8 HTTP requests can be handled at the same time
         ExecutorService requestPool = Executors.newFixedThreadPool(8);
@@ -58,5 +51,19 @@ public class Main {
         }, "ShutdownHook"));
 
         System.out.printf("Campus Marketplace backend running on http://localhost:%d/api/health%n", port);
+    }
+
+    /** Resolves port from CLI arg, then PORT env var (for Render/cloud), then DEFAULT_PORT. */
+    private static int resolvePort(String[] args) {
+        String raw = (args.length > 0 && !args[0].isBlank()) ? args[0] : System.getenv("PORT");
+        if (raw == null || raw.isBlank()) {
+            return DEFAULT_PORT;
+        }
+        try {
+            return Integer.parseInt(raw.trim());
+        } catch (NumberFormatException e) {
+            System.out.println("Invalid port '" + raw + "', using " + DEFAULT_PORT);
+            return DEFAULT_PORT;
+        }
     }
 }

@@ -1,0 +1,6 @@
+out/
+data/
+*.bat
+*.sh
+*.sql
+db.properties
